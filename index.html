@@ -77,7 +77,7 @@
       </div>
     </section>
 
-    <!-- 自分の行軍時間（複数登録＋ペット速度UP対応・端末ごとに個別保存） -->
+    <!-- 自分の行軍時間（複数登録＋行軍ごとのペット速度UP対応・端末ごとに個別保存） -->
     <section class="my-march-box">
       <div class="my-march-top">
         <div class="my-march-header">
@@ -87,29 +87,8 @@
         <button id="addMyMarchBtn" class="btn btn-primary btn-sm">＋ 行軍を追加</button>
       </div>
 
-      <!-- 自分用ペットスキル切替バー -->
-      <div class="pet-bar">
-        <button id="myPetToggleBtn" class="btn pet-toggle-btn btn-sm" type="button">
-          🐾 ペット速度UP: OFF
-        </button>
-        <label class="pet-level-wrap">
-          <span>スキルLv:</span>
-          <select id="myPetLevelSelect" class="pet-level-select">
-            <option value="1">Lv.1 (+15%)</option>
-            <option value="2">Lv.2 (+17%)</option>
-            <option value="3">Lv.3 (+19%)</option>
-            <option value="4">Lv.4 (+21%)</option>
-            <option value="5">Lv.5 (+23%)</option>
-            <option value="6">Lv.6 (+25%)</option>
-            <option value="7">Lv.7 (+27%)</option>
-            <option value="8" selected>Lv.8 (+30%)</option>
-          </select>
-        </label>
-        <span id="myPetStatusNote" class="pet-note">標準行軍時間を適用中</span>
-      </div>
-
       <div id="myMarchList" class="my-march-list"></div>
-      <p class="hint">※標準行軍時間を入力しておくと、上のボタンでペット使用時の短縮時間をいつでもON/OFF切り替えできます。</p>
+      <p class="hint">※標準行軍時間を入力しておくと、行軍ごとにペット速度UP（ON/OFF・Lv）を個別に切り替えられます。</p>
     </section>
 
     <!-- コントロールバー（編集モードのみ表示） -->
