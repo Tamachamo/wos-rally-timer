@@ -1,4 +1,7 @@
 (() => {
+  // 日本時間（JST = UTC+9時間）のミリ秒オフセット
+  const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
   // ペットスキルレベルごとの行軍速度上昇率（%）
   const PET_SPEED_BONUS = {
     1: 15,
@@ -14,12 +17,14 @@
 
   // DOM要素
   const gameClockDisplayEl = document.getElementById("gameClockDisplay");
+  const jstClockDisplayEl = document.getElementById("jstClockDisplay");
   const clockOffsetBadgeEl = document.getElementById("clockOffsetBadge");
   const toggleClockSyncBtn = document.getElementById("toggleClockSyncBtn");
   const clockSyncPanelEl = document.getElementById("clockSyncPanel");
   const syncHourEl = document.getElementById("syncHour");
   const syncMinEl = document.getElementById("syncMin");
   const syncSecEl = document.getElementById("syncSec");
+  const syncJstPreviewEl = document.getElementById("syncJstPreview");
   const fillNextSyncTimeBtn = document.getElementById("fillNextSyncTimeBtn");
   const applyClockSyncBtn = document.getElementById("applyClockSyncBtn");
   const resetClockSyncBtn = document.getElementById("resetClockSyncBtn");
@@ -58,7 +63,7 @@
   let debounceTimer = null;
 
   // =========================================================
-  // 1. ホワサバ内時間（UTC）同期機能
+  // 1. ホワサバ内時間（UTC）＆日本時間（JST）同期・変換機能
   // =========================================================
   const CLOCK_OFFSET_KEY = "wos_clock_offset_v1";
 
@@ -78,12 +83,12 @@
     updateDisplay();
   }
 
-  // 表示用の現在のホワサバ内時刻（ms）
+  // 表示用の現在のホワサバ内時刻（UTC基準ms）
   function getGameNowMs() {
     return Date.now() + clockOffsetMs;
   }
 
-  // タイマー経過計算用の基準時刻（±5分以内のズレ補正時のみカウントに適用し、大幅な別時刻入力での破綻を防ぐ）
+  // タイマー経過計算用の基準時刻（±5分以内のズレ補正時のみカウントに適用）
   function getTimerEpochMs() {
     return Math.abs(clockOffsetMs) <= 300000 ? Date.now() + clockOffsetMs : Date.now();
   }
@@ -98,6 +103,22 @@
       return `${hh}:${mm}:${ss}.${tenth}`;
     }
     return `${hh}:${mm}:${ss}`;
+  }
+
+  // UTCミリ秒から日本時間（JST = UTC+9時間）へ自動変換して整形
+  function formatJstClock(ms, showTenth = false) {
+    return formatUtcClock(ms + JST_OFFSET_MS, showTenth);
+  }
+
+  // 同期入力欄のUTC時刻を日本時間（JST）にリアルタイム換算表示
+  function updateSyncJstPreview() {
+    const hh = Math.min(23, Math.max(0, parseInt(syncHourEl.value, 10) || 0));
+    const mm = Math.min(59, Math.max(0, parseInt(syncMinEl.value, 10) || 0));
+    const ss = Math.min(59, Math.max(0, parseInt(syncSecEl.value, 10) || 0));
+    const jstHour = (hh + 9) % 24;
+    const dayNote = hh + 9 >= 24 ? " (翌日)" : "";
+    const jstStr = `${String(jstHour).padStart(2, "0")}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}${dayNote}`;
+    syncJstPreviewEl.textContent = jstStr;
   }
 
   function updateClockOffsetBadge() {
@@ -120,7 +141,12 @@
     syncHourEl.value = d.getUTCHours();
     syncMinEl.value = d.getUTCMinutes();
     syncSecEl.value = d.getUTCSeconds();
+    updateSyncJstPreview();
   }
+
+  syncHourEl.addEventListener("input", updateSyncJstPreview);
+  syncMinEl.addEventListener("input", updateSyncJstPreview);
+  syncSecEl.addEventListener("input", updateSyncJstPreview);
 
   toggleClockSyncBtn.addEventListener("click", () => {
     const isHidden = clockSyncPanelEl.style.display === "none";
@@ -149,7 +175,6 @@
       0
     );
 
-    // 日付またぎ（23:59 ↔ 00:00）を自動補正
     const DAY_MS = 86400000;
     let diff = targetUtcMs - nowMs;
     while (diff > DAY_MS / 2) diff -= DAY_MS;
@@ -801,8 +826,8 @@
               <span class="arrival-time" data-role="arrival">--:--.-</span>
             </div>
             <div class="arrival-clock-row">
-              <span>着弾予定 (ホワサバ時間)</span>
-              <strong data-role="arrival-clock">--:--:--</strong>
+              <span>着弾予定</span>
+              <span class="arrival-clock-values" data-role="arrival-clock">--:--:--</span>
             </div>
             <div class="launch-list" data-role="launch-list"></div>
           </div>
@@ -846,8 +871,8 @@
               <span class="arrival-time" data-role="arrival">--:--.-</span>
             </div>
             <div class="arrival-clock-row">
-              <span>着弾予定 (ホワサバ時間)</span>
-              <strong data-role="arrival-clock">--:--:--</strong>
+              <span>着弾予定</span>
+              <span class="arrival-clock-values" data-role="arrival-clock">--:--:--</span>
             </div>
             <div class="sub-row">
               <span>出発までの残り待ち時間</span>
@@ -975,7 +1000,11 @@
 
       if (isRunning && arrivalRemainingSec > 0) {
         const launchTargetMs = gameNowMs + launchDiff * 1000;
-        clockEl.textContent = `${formatUtcClock(launchTargetMs, false)} 発`;
+        const utcStr = formatUtcClock(launchTargetMs, false);
+        const jstStr = formatJstClock(launchTargetMs, false);
+        clockEl.innerHTML = `<span class="jst-inline">JST ${jstStr}</span> / UTC ${utcStr} 発`;
+      } else if (isRunning && arrivalRemainingSec <= 0) {
+        clockEl.textContent = "着弾済み";
       } else {
         clockEl.textContent = "開始後に発射時刻表示";
       }
@@ -983,7 +1012,6 @@
       if (arrivalRemainingSec <= 0) {
         box.classList.remove("launch-now");
         valEl.textContent = "着弾済み";
-        clockEl.textContent = "着弾済み";
       } else if (launchDiff > 0) {
         box.classList.remove("launch-now");
         valEl.textContent = `あと ${formatTime(launchDiff, true)}`;
@@ -1001,8 +1029,9 @@
     const gameNowMs = getGameNowMs();
     const timerEpochNow = getTimerEpochMs();
 
-    // 上部のホワサバ時間（UTC）を更新
+    // 上部のホワサバ時間（UTC）＆日本時間（JST）をリアルタイム更新
     gameClockDisplayEl.textContent = formatUtcClock(gameNowMs, true);
+    jstClockDisplayEl.textContent = formatJstClock(gameNowMs, true);
 
     const activeMarches = getActiveMyMarches();
     const targetCities = isViewMode
@@ -1076,7 +1105,9 @@
       if (arrivalClockEl) {
         if (city.isRunning && arrivalRemainingSec > 0) {
           const arrivalEpochMs = gameNowMs + arrivalRemainingSec * 1000;
-          arrivalClockEl.textContent = `UTC ${formatUtcClock(arrivalEpochMs, false)}`;
+          const jstStr = formatJstClock(arrivalEpochMs, false);
+          const utcStr = formatUtcClock(arrivalEpochMs, false);
+          arrivalClockEl.innerHTML = `<span class="jst-time-text">JST ${jstStr}</span><span>/</span><span class="utc-time-text">UTC ${utcStr}</span>`;
         } else if (city.isRunning && arrivalRemainingSec <= 0) {
           arrivalClockEl.textContent = "着弾完了";
         } else {
