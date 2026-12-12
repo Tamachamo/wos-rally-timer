@@ -36,9 +36,6 @@
   const resetAllBtn = document.getElementById("resetAllBtn");
   const myMarchListEl = document.getElementById("myMarchList");
   const addMyMarchBtn = document.getElementById("addMyMarchBtn");
-  const myPetToggleBtn = document.getElementById("myPetToggleBtn");
-  const myPetLevelSelect = document.getElementById("myPetLevelSelect");
-  const myPetStatusNote = document.getElementById("myPetStatusNote");
 
   const copyViewUrlBtn = document.getElementById("copyViewUrlBtn");
   const copyEditUrlBtn = document.getElementById("copyEditUrlBtn");
@@ -53,7 +50,6 @@
   // 状態変数
   let cities = [];
   let myMarches = [];
-  let myPet = { enabled: false, level: DEFAULT_PET_LEVEL };
   let clockOffsetMs = 0; // ホワサバ内時間(UTC)との補正値(ms)
 
   let lastSyncedUpdatedAt = 0;
@@ -83,12 +79,10 @@
     updateDisplay();
   }
 
-  // 表示用の現在のホワサバ内時刻（UTC基準ms）
   function getGameNowMs() {
     return Date.now() + clockOffsetMs;
   }
 
-  // タイマー経過計算用の基準時刻（±5分以内のズレ補正時のみカウントに適用）
   function getTimerEpochMs() {
     return Math.abs(clockOffsetMs) <= 300000 ? Date.now() + clockOffsetMs : Date.now();
   }
@@ -105,12 +99,10 @@
     return `${hh}:${mm}:${ss}`;
   }
 
-  // UTCミリ秒から日本時間（JST = UTC+9時間）へ自動変換して整形
   function formatJstClock(ms, showTenth = false) {
     return formatUtcClock(ms + JST_OFFSET_MS, showTenth);
   }
 
-  // 同期入力欄のUTC時刻を日本時間（JST）にリアルタイム換算表示
   function updateSyncJstPreview() {
     const hh = Math.min(23, Math.max(0, parseInt(syncHourEl.value, 10) || 0));
     const mm = Math.min(59, Math.max(0, parseInt(syncMinEl.value, 10) || 0));
@@ -133,7 +125,6 @@
     }
   }
 
-  // 次の10秒区切り（最低5秒先）を入力欄に自動セット
   function fillNextCleanSyncTime() {
     const nowMs = getGameNowMs();
     const targetSecTotal = Math.ceil((nowMs / 1000 + 5) / 10) * 10;
@@ -254,80 +245,61 @@
   }
 
   // =========================================================
-  // 4. 自分の行軍時間＆ペット設定（各自の端末localStorageに保存）
+  // 4. 自分の行軍時間（行軍ごとに個別ペット設定・localStorage保存）
   // =========================================================
   const MY_MARCHES_STORAGE_KEY = "wos_my_marches_v2";
   const LEGACY_MARCH_KEY = "wos_my_march_time";
-  const MY_PET_STORAGE_KEY = "wos_my_pet_v1";
+  const LEGACY_PET_KEY = "wos_my_pet_v1";
 
-  function makeMyMarchObj(name = "", min = 0, sec = 0) {
+  function makeMyMarchObj(name = "", min = 0, sec = 0, petEnabled = false, petLevel = DEFAULT_PET_LEVEL) {
     return {
       id: "m_" + Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
       name: name || `行軍 ${myMarches.length + 1}`,
       min,
-      sec
+      sec,
+      petEnabled: Boolean(petEnabled),
+      petLevel: PET_SPEED_BONUS[petLevel] ? Number(petLevel) : DEFAULT_PET_LEVEL
     };
   }
 
-  function loadMyPet() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(MY_PET_STORAGE_KEY));
-      if (saved && typeof saved === "object") {
-        myPet.enabled = Boolean(saved.enabled);
-        myPet.level = PET_SPEED_BONUS[saved.level] ? Number(saved.level) : DEFAULT_PET_LEVEL;
-      }
-    } catch (_) {}
-    updateMyPetUI();
+  function normalizeMyMarchObj(m, fallbackPet) {
+    return {
+      id: m.id || ("m_" + Date.now().toString(36) + Math.random().toString(36).substring(2, 5)),
+      name: typeof m.name === "string" ? m.name : "行軍",
+      min: Math.max(0, parseInt(m.min, 10) || 0),
+      sec: Math.max(0, parseInt(m.sec, 10) || 0),
+      petEnabled: typeof m.petEnabled === "boolean" ? m.petEnabled : Boolean(fallbackPet?.enabled),
+      petLevel: PET_SPEED_BONUS[m.petLevel]
+        ? Number(m.petLevel)
+        : (PET_SPEED_BONUS[fallbackPet?.level] ? Number(fallbackPet.level) : DEFAULT_PET_LEVEL)
+    };
   }
-
-  function saveMyPet() {
-    localStorage.setItem(MY_PET_STORAGE_KEY, JSON.stringify(myPet));
-    updateMyPetUI();
-    renderMyMarches();
-    updateDisplay();
-  }
-
-  function updateMyPetUI() {
-    const pct = getPetBonusPct(myPet.level);
-    myPetLevelSelect.value = String(myPet.level);
-    if (myPet.enabled) {
-      myPetToggleBtn.classList.add("is-on");
-      myPetToggleBtn.textContent = `🐾 ペット速度UP: ON (+${pct}%)`;
-      myPetStatusNote.textContent = `短縮後の行軍時間を適用中`;
-      myPetStatusNote.classList.add("is-on");
-    } else {
-      myPetToggleBtn.classList.remove("is-on");
-      myPetToggleBtn.textContent = `🐾 ペット速度UP: OFF`;
-      myPetStatusNote.textContent = `標準行軍時間を適用中`;
-      myPetStatusNote.classList.remove("is-on");
-    }
-  }
-
-  myPetToggleBtn.addEventListener("click", () => {
-    myPet.enabled = !myPet.enabled;
-    saveMyPet();
-  });
-
-  myPetLevelSelect.addEventListener("change", () => {
-    myPet.level = parseInt(myPetLevelSelect.value, 10) || DEFAULT_PET_LEVEL;
-    saveMyPet();
-  });
 
   function loadMyMarches() {
+    let legacyPet = { enabled: false, level: DEFAULT_PET_LEVEL };
+    try {
+      const savedPet = JSON.parse(localStorage.getItem(LEGACY_PET_KEY));
+      if (savedPet && typeof savedPet === "object") {
+        legacyPet = savedPet;
+      }
+    } catch (_) {}
+
     try {
       const saved = JSON.parse(localStorage.getItem(MY_MARCHES_STORAGE_KEY));
       if (Array.isArray(saved) && saved.length > 0) {
-        myMarches = saved;
+        myMarches = saved.map((m) => normalizeMyMarchObj(m, legacyPet));
       } else {
         const legacy = JSON.parse(localStorage.getItem(LEGACY_MARCH_KEY));
         if (legacy && (legacy.min > 0 || legacy.sec > 0)) {
-          myMarches = [makeMyMarchObj("行軍 1", legacy.min || 0, legacy.sec || 0)];
+          myMarches = [
+            makeMyMarchObj("行軍 1", legacy.min || 0, legacy.sec || 0, legacyPet.enabled, legacyPet.level)
+          ];
         } else {
-          myMarches = [makeMyMarchObj("行軍 1", 0, 0)];
+          myMarches = [makeMyMarchObj("行軍 1", 0, 0, false, DEFAULT_PET_LEVEL)];
         }
       }
     } catch (_) {
-      myMarches = [makeMyMarchObj("行軍 1", 0, 0)];
+      myMarches = [makeMyMarchObj("行軍 1", 0, 0, false, DEFAULT_PET_LEVEL)];
     }
     renderMyMarches();
   }
@@ -337,15 +309,29 @@
     updateDisplay();
   }
 
-  function updateMyMarchRowEffectivePill(row, march) {
+  function updateMyMarchRowPetUI(row, march) {
+    const toggleBtn = row.querySelector(".my-march-pet-toggle");
     const pill = row.querySelector(".effective-march-pill");
-    if (!pill) return;
+    if (!toggleBtn || !pill) return;
+
+    const pct = getPetBonusPct(march.petLevel);
     const baseSec = Math.max(0, march.min) * 60 + Math.max(0, march.sec);
-    if (myPet.enabled && baseSec > 0) {
-      const effSec = calcEffectiveMarchSec(baseSec, true, myPet.level);
-      pill.style.display = "inline-block";
-      pill.textContent = `🐾 適用 ${formatTime(effSec, true)}`;
+
+    if (march.petEnabled) {
+      row.classList.add("is-pet-on");
+      toggleBtn.classList.add("is-on");
+      toggleBtn.textContent = `🐾 ペット: ON (+${pct}%)`;
+      if (baseSec > 0) {
+        const effSec = calcEffectiveMarchSec(baseSec, true, march.petLevel);
+        pill.style.display = "inline-block";
+        pill.textContent = `適用 ${formatTime(effSec, true)}`;
+      } else {
+        pill.style.display = "none";
+      }
     } else {
+      row.classList.remove("is-pet-on");
+      toggleBtn.classList.remove("is-on");
+      toggleBtn.textContent = `🐾 ペット: OFF`;
       pill.style.display = "none";
     }
   }
@@ -356,21 +342,31 @@
       const row = document.createElement("div");
       row.className = "my-march-item";
       row.innerHTML = `
-        <input type="text" class="my-march-name" value="${escapeHtml(march.name)}" placeholder="部隊名など" />
-        <div class="time-inputs">
-          <label><input type="number" class="my-march-min" min="0" max="99" value="${march.min}" /> 分</label>
-          <label><input type="number" class="my-march-sec" min="0" max="59" value="${march.sec}" /> 秒</label>
+        <div class="my-march-main-row">
+          <input type="text" class="my-march-name" value="${escapeHtml(march.name)}" placeholder="部隊名など" />
+          <div class="time-inputs">
+            <label><input type="number" class="my-march-min" min="0" max="99" value="${march.min}" /> 分</label>
+            <label><input type="number" class="my-march-sec" min="0" max="59" value="${march.sec}" /> 秒</label>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm btn-delete-march">削除</button>
         </div>
-        <span class="effective-march-pill" style="display: none;"></span>
-        <button class="btn btn-danger btn-sm btn-delete-march">削除</button>
+        <div class="my-march-pet-row">
+          <button type="button" class="btn btn-xs pet-toggle-btn my-march-pet-toggle">🐾 ペット: OFF</button>
+          <select class="pet-level-select my-march-pet-level">
+            ${buildPetLevelOptionsHtml(march.petLevel)}
+          </select>
+          <span class="effective-march-pill" style="display: none;"></span>
+        </div>
       `;
 
       const nameEl = row.querySelector(".my-march-name");
       const minEl = row.querySelector(".my-march-min");
       const secEl = row.querySelector(".my-march-sec");
+      const petToggleBtn = row.querySelector(".my-march-pet-toggle");
+      const petLevelSelect = row.querySelector(".my-march-pet-level");
       const delBtn = row.querySelector(".btn-delete-march");
 
-      updateMyMarchRowEffectivePill(row, march);
+      updateMyMarchRowPetUI(row, march);
 
       nameEl.addEventListener("input", () => {
         march.name = nameEl.value;
@@ -380,16 +376,29 @@
       const updateTime = () => {
         march.min = Math.max(0, parseInt(minEl.value, 10) || 0);
         march.sec = Math.max(0, parseInt(secEl.value, 10) || 0);
-        updateMyMarchRowEffectivePill(row, march);
+        updateMyMarchRowPetUI(row, march);
         saveMyMarches();
       };
       minEl.addEventListener("input", updateTime);
       secEl.addEventListener("input", updateTime);
 
+      petToggleBtn.addEventListener("click", () => {
+        march.petEnabled = !march.petEnabled;
+        updateMyMarchRowPetUI(row, march);
+        saveMyMarches();
+      });
+
+      petLevelSelect.addEventListener("change", () => {
+        march.petLevel = parseInt(petLevelSelect.value, 10) || DEFAULT_PET_LEVEL;
+        updateMyMarchRowPetUI(row, march);
+        saveMyMarches();
+      });
+
       delBtn.addEventListener("click", () => {
         if (myMarches.length <= 1) {
           march.min = 0;
           march.sec = 0;
+          march.petEnabled = false;
           renderMyMarches();
           saveMyMarches();
         } else {
@@ -413,13 +422,14 @@
     return myMarches
       .map((m) => {
         const baseSec = Math.max(0, m.min) * 60 + Math.max(0, m.sec);
-        const effectiveSec = calcEffectiveMarchSec(baseSec, myPet.enabled, myPet.level);
+        const effectiveSec = calcEffectiveMarchSec(baseSec, m.petEnabled, m.petLevel);
         return {
           id: m.id,
           name: (m.name || "").trim() || "行軍",
           baseSec,
           effectiveSec,
-          petApplied: myPet.enabled && baseSec > 0
+          petApplied: Boolean(m.petEnabled) && baseSec > 0,
+          petLevel: m.petLevel
         };
       })
       .filter((m) => m.baseSec > 0);
@@ -968,7 +978,7 @@
     }
 
     const signature = activeMarches
-      .map((m) => `${m.id}:${m.name}:${m.effectiveSec.toFixed(1)}:${m.petApplied ? 1 : 0}`)
+      .map((m) => `${m.id}:${m.name}:${m.effectiveSec.toFixed(1)}:${m.petApplied ? m.petLevel : 0}`)
       .join("|");
 
     if (launchListEl.dataset.sig !== signature) {
@@ -976,7 +986,7 @@
       launchListEl.innerHTML = activeMarches
         .map((m) => {
           const timeLabel = m.petApplied
-            ? `🐾${formatTime(m.effectiveSec, true)}`
+            ? `🐾Lv.${m.petLevel} ${formatTime(m.effectiveSec, true)}`
             : formatTime(m.effectiveSec, false);
           return `
             <div class="launch-alert ${isViewMode ? "view-mode-launch" : ""}" data-march-id="${m.id}">
@@ -1029,7 +1039,6 @@
     const gameNowMs = getGameNowMs();
     const timerEpochNow = getTimerEpochMs();
 
-    // 上部のホワサバ時間（UTC）＆日本時間（JST）をリアルタイム更新
     gameClockDisplayEl.textContent = formatUtcClock(gameNowMs, true);
     jstClockDisplayEl.textContent = formatJstClock(gameNowMs, true);
 
@@ -1204,7 +1213,6 @@
 
   // 初期化実行
   loadClockOffset();
-  loadMyPet();
   loadMyMarches();
   pullStateFromServer(true);
   setInterval(updateDisplay, 100);
