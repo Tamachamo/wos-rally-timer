@@ -1,10 +1,40 @@
 (() => {
+  // ペットスキルレベルごとの行軍速度上昇率（%）
+  const PET_SPEED_BONUS = {
+    1: 15,
+    2: 17,
+    3: 19,
+    4: 21,
+    5: 23,
+    6: 25,
+    7: 27,
+    8: 30
+  };
+  const DEFAULT_PET_LEVEL = 8;
+
+  // DOM要素
+  const gameClockDisplayEl = document.getElementById("gameClockDisplay");
+  const clockOffsetBadgeEl = document.getElementById("clockOffsetBadge");
+  const toggleClockSyncBtn = document.getElementById("toggleClockSyncBtn");
+  const clockSyncPanelEl = document.getElementById("clockSyncPanel");
+  const syncHourEl = document.getElementById("syncHour");
+  const syncMinEl = document.getElementById("syncMin");
+  const syncSecEl = document.getElementById("syncSec");
+  const fillNextSyncTimeBtn = document.getElementById("fillNextSyncTimeBtn");
+  const applyClockSyncBtn = document.getElementById("applyClockSyncBtn");
+  const resetClockSyncBtn = document.getElementById("resetClockSyncBtn");
+  const clockNudgeBtns = document.querySelectorAll(".clock-nudge-btn");
+
   const cityListEl = document.getElementById("cityList");
   const addCityBtn = document.getElementById("addCityBtn");
   const startAllBtn = document.getElementById("startAllBtn");
   const resetAllBtn = document.getElementById("resetAllBtn");
   const myMarchListEl = document.getElementById("myMarchList");
   const addMyMarchBtn = document.getElementById("addMyMarchBtn");
+  const myPetToggleBtn = document.getElementById("myPetToggleBtn");
+  const myPetLevelSelect = document.getElementById("myPetLevelSelect");
+  const myPetStatusNote = document.getElementById("myPetStatusNote");
+
   const copyViewUrlBtn = document.getElementById("copyViewUrlBtn");
   const copyEditUrlBtn = document.getElementById("copyEditUrlBtn");
   const newRoomBtn = document.getElementById("newRoomBtn");
@@ -15,15 +45,166 @@
   const editToolbarEl = document.getElementById("editToolbar");
   const headerSubtitleEl = document.getElementById("headerSubtitle");
 
+  // 状態変数
   let cities = [];
   let myMarches = [];
+  let myPet = { enabled: false, level: DEFAULT_PET_LEVEL };
+  let clockOffsetMs = 0; // ホワサバ内時間(UTC)との補正値(ms)
+
   let lastSyncedUpdatedAt = 0;
   let lastLocalMutationAt = 0;
   let isSyncing = false;
   let isDragging = false;
   let debounceTimer = null;
 
-  // 1. 部屋IDとモード（編集 or 見るだけ）の取得
+  // =========================================================
+  // 1. ホワサバ内時間（UTC）同期機能
+  // =========================================================
+  const CLOCK_OFFSET_KEY = "wos_clock_offset_v1";
+
+  function loadClockOffset() {
+    try {
+      const saved = parseFloat(localStorage.getItem(CLOCK_OFFSET_KEY));
+      if (Number.isFinite(saved)) {
+        clockOffsetMs = saved;
+      }
+    } catch (_) {}
+    updateClockOffsetBadge();
+  }
+
+  function saveClockOffset() {
+    localStorage.setItem(CLOCK_OFFSET_KEY, String(clockOffsetMs));
+    updateClockOffsetBadge();
+    updateDisplay();
+  }
+
+  // 表示用の現在のホワサバ内時刻（ms）
+  function getGameNowMs() {
+    return Date.now() + clockOffsetMs;
+  }
+
+  // タイマー経過計算用の基準時刻（±5分以内のズレ補正時のみカウントに適用し、大幅な別時刻入力での破綻を防ぐ）
+  function getTimerEpochMs() {
+    return Math.abs(clockOffsetMs) <= 300000 ? Date.now() + clockOffsetMs : Date.now();
+  }
+
+  function formatUtcClock(ms, showTenth = false) {
+    const d = new Date(ms);
+    const hh = String(d.getUTCHours()).padStart(2, "0");
+    const mm = String(d.getUTCMinutes()).padStart(2, "0");
+    const ss = String(d.getUTCSeconds()).padStart(2, "0");
+    if (showTenth) {
+      const tenth = Math.floor(d.getUTCMilliseconds() / 100);
+      return `${hh}:${mm}:${ss}.${tenth}`;
+    }
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function updateClockOffsetBadge() {
+    if (Math.abs(clockOffsetMs) < 50) {
+      clockOffsetBadgeEl.textContent = "端末UTC標準";
+      clockOffsetBadgeEl.classList.remove("is-synced");
+    } else {
+      const sec = clockOffsetMs / 1000;
+      const sign = sec >= 0 ? "+" : "";
+      clockOffsetBadgeEl.textContent = `同期補正: ${sign}${sec.toFixed(1)}秒`;
+      clockOffsetBadgeEl.classList.add("is-synced");
+    }
+  }
+
+  // 次の10秒区切り（最低5秒先）を入力欄に自動セット
+  function fillNextCleanSyncTime() {
+    const nowMs = getGameNowMs();
+    const targetSecTotal = Math.ceil((nowMs / 1000 + 5) / 10) * 10;
+    const d = new Date(targetSecTotal * 1000);
+    syncHourEl.value = d.getUTCHours();
+    syncMinEl.value = d.getUTCMinutes();
+    syncSecEl.value = d.getUTCSeconds();
+  }
+
+  toggleClockSyncBtn.addEventListener("click", () => {
+    const isHidden = clockSyncPanelEl.style.display === "none";
+    clockSyncPanelEl.style.display = isHidden ? "flex" : "none";
+    if (isHidden) {
+      fillNextCleanSyncTime();
+    }
+  });
+
+  fillNextSyncTimeBtn.addEventListener("click", fillNextCleanSyncTime);
+
+  applyClockSyncBtn.addEventListener("click", () => {
+    const hh = Math.min(23, Math.max(0, parseInt(syncHourEl.value, 10) || 0));
+    const mm = Math.min(59, Math.max(0, parseInt(syncMinEl.value, 10) || 0));
+    const ss = Math.min(59, Math.max(0, parseInt(syncSecEl.value, 10) || 0));
+
+    const nowMs = Date.now();
+    const nowDate = new Date(nowMs);
+    const targetUtcMs = Date.UTC(
+      nowDate.getUTCFullYear(),
+      nowDate.getUTCMonth(),
+      nowDate.getUTCDate(),
+      hh,
+      mm,
+      ss,
+      0
+    );
+
+    // 日付またぎ（23:59 ↔ 00:00）を自動補正
+    const DAY_MS = 86400000;
+    let diff = targetUtcMs - nowMs;
+    while (diff > DAY_MS / 2) diff -= DAY_MS;
+    while (diff < -DAY_MS / 2) diff += DAY_MS;
+
+    clockOffsetMs = diff;
+    saveClockOffset();
+
+    const original = applyClockSyncBtn.textContent;
+    applyClockSyncBtn.textContent = "✅ 同期しました！";
+    setTimeout(() => {
+      applyClockSyncBtn.textContent = original;
+    }, 1500);
+  });
+
+  clockNudgeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const delta = parseInt(btn.dataset.delta, 10) || 0;
+      clockOffsetMs += delta;
+      saveClockOffset();
+    });
+  });
+
+  resetClockSyncBtn.addEventListener("click", () => {
+    clockOffsetMs = 0;
+    saveClockOffset();
+  });
+
+  // =========================================================
+  // 2. ペット速度UP計算ヘルパー
+  // =========================================================
+  function getPetBonusPct(level) {
+    const lv = parseInt(level, 10);
+    return PET_SPEED_BONUS[lv] ?? PET_SPEED_BONUS[DEFAULT_PET_LEVEL];
+  }
+
+  function calcEffectiveMarchSec(baseSec, petEnabled, petLevel) {
+    if (!petEnabled || baseSec <= 0) return baseSec;
+    const bonusPct = getPetBonusPct(petLevel);
+    return baseSec / (1 + bonusPct / 100);
+  }
+
+  function buildPetLevelOptionsHtml(selectedLevel) {
+    const lv = parseInt(selectedLevel, 10) || DEFAULT_PET_LEVEL;
+    return Object.entries(PET_SPEED_BONUS)
+      .map(
+        ([k, pct]) =>
+          `<option value="${k}" ${Number(k) === lv ? "selected" : ""}>Lv.${k} (+${pct}%)</option>`
+      )
+      .join("");
+  }
+
+  // =========================================================
+  // 3. 部屋IDとモード（編集 or 見るだけ）の取得
+  // =========================================================
   function generateRoomId() {
     return Math.random().toString(36).substring(2, 8);
   }
@@ -47,9 +228,12 @@
     editToolbarEl.style.display = "none";
   }
 
-  // 2. 自分の行軍時間（複数登録・各自の端末localStorageに保存）
+  // =========================================================
+  // 4. 自分の行軍時間＆ペット設定（各自の端末localStorageに保存）
+  // =========================================================
   const MY_MARCHES_STORAGE_KEY = "wos_my_marches_v2";
   const LEGACY_MARCH_KEY = "wos_my_march_time";
+  const MY_PET_STORAGE_KEY = "wos_my_pet_v1";
 
   function makeMyMarchObj(name = "", min = 0, sec = 0) {
     return {
@@ -59,6 +243,50 @@
       sec
     };
   }
+
+  function loadMyPet() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MY_PET_STORAGE_KEY));
+      if (saved && typeof saved === "object") {
+        myPet.enabled = Boolean(saved.enabled);
+        myPet.level = PET_SPEED_BONUS[saved.level] ? Number(saved.level) : DEFAULT_PET_LEVEL;
+      }
+    } catch (_) {}
+    updateMyPetUI();
+  }
+
+  function saveMyPet() {
+    localStorage.setItem(MY_PET_STORAGE_KEY, JSON.stringify(myPet));
+    updateMyPetUI();
+    renderMyMarches();
+    updateDisplay();
+  }
+
+  function updateMyPetUI() {
+    const pct = getPetBonusPct(myPet.level);
+    myPetLevelSelect.value = String(myPet.level);
+    if (myPet.enabled) {
+      myPetToggleBtn.classList.add("is-on");
+      myPetToggleBtn.textContent = `🐾 ペット速度UP: ON (+${pct}%)`;
+      myPetStatusNote.textContent = `短縮後の行軍時間を適用中`;
+      myPetStatusNote.classList.add("is-on");
+    } else {
+      myPetToggleBtn.classList.remove("is-on");
+      myPetToggleBtn.textContent = `🐾 ペット速度UP: OFF`;
+      myPetStatusNote.textContent = `標準行軍時間を適用中`;
+      myPetStatusNote.classList.remove("is-on");
+    }
+  }
+
+  myPetToggleBtn.addEventListener("click", () => {
+    myPet.enabled = !myPet.enabled;
+    saveMyPet();
+  });
+
+  myPetLevelSelect.addEventListener("change", () => {
+    myPet.level = parseInt(myPetLevelSelect.value, 10) || DEFAULT_PET_LEVEL;
+    saveMyPet();
+  });
 
   function loadMyMarches() {
     try {
@@ -84,6 +312,19 @@
     updateDisplay();
   }
 
+  function updateMyMarchRowEffectivePill(row, march) {
+    const pill = row.querySelector(".effective-march-pill");
+    if (!pill) return;
+    const baseSec = Math.max(0, march.min) * 60 + Math.max(0, march.sec);
+    if (myPet.enabled && baseSec > 0) {
+      const effSec = calcEffectiveMarchSec(baseSec, true, myPet.level);
+      pill.style.display = "inline-block";
+      pill.textContent = `🐾 適用 ${formatTime(effSec, true)}`;
+    } else {
+      pill.style.display = "none";
+    }
+  }
+
   function renderMyMarches() {
     myMarchListEl.innerHTML = "";
     myMarches.forEach((march) => {
@@ -95,6 +336,7 @@
           <label><input type="number" class="my-march-min" min="0" max="99" value="${march.min}" /> 分</label>
           <label><input type="number" class="my-march-sec" min="0" max="59" value="${march.sec}" /> 秒</label>
         </div>
+        <span class="effective-march-pill" style="display: none;"></span>
         <button class="btn btn-danger btn-sm btn-delete-march">削除</button>
       `;
 
@@ -102,6 +344,8 @@
       const minEl = row.querySelector(".my-march-min");
       const secEl = row.querySelector(".my-march-sec");
       const delBtn = row.querySelector(".btn-delete-march");
+
+      updateMyMarchRowEffectivePill(row, march);
 
       nameEl.addEventListener("input", () => {
         march.name = nameEl.value;
@@ -111,6 +355,7 @@
       const updateTime = () => {
         march.min = Math.max(0, parseInt(minEl.value, 10) || 0);
         march.sec = Math.max(0, parseInt(secEl.value, 10) || 0);
+        updateMyMarchRowEffectivePill(row, march);
         saveMyMarches();
       };
       minEl.addEventListener("input", updateTime);
@@ -141,15 +386,23 @@
 
   function getActiveMyMarches() {
     return myMarches
-      .map((m) => ({
-        id: m.id,
-        name: (m.name || "").trim() || "行軍",
-        totalSec: Math.max(0, m.min) * 60 + Math.max(0, m.sec)
-      }))
-      .filter((m) => m.totalSec > 0);
+      .map((m) => {
+        const baseSec = Math.max(0, m.min) * 60 + Math.max(0, m.sec);
+        const effectiveSec = calcEffectiveMarchSec(baseSec, myPet.enabled, myPet.level);
+        return {
+          id: m.id,
+          name: (m.name || "").trim() || "行軍",
+          baseSec,
+          effectiveSec,
+          petApplied: myPet.enabled && baseSec > 0
+        };
+      })
+      .filter((m) => m.baseSec > 0);
   }
 
-  // 3. 共有状態（cities）をサーバーへ即座に保存（編集モードのみ）
+  // =========================================================
+  // 5. サーバー同期（Cloudflare D1）
+  // =========================================================
   async function pushStateToServer() {
     if (isViewMode) return;
     clearTimeout(debounceTimer);
@@ -178,7 +431,14 @@
     }, 300);
   }
 
-  // 4. サーバーから最新の共有状態を取得（1秒ごとに自動同期）
+  function normalizeCityObj(city) {
+    return {
+      ...city,
+      petEnabled: Boolean(city.petEnabled),
+      petLevel: PET_SPEED_BONUS[city.petLevel] ? Number(city.petLevel) : DEFAULT_PET_LEVEL
+    };
+  }
+
   async function pullStateFromServer(isInitial = false) {
     if (isSyncing || isDragging) return;
     isSyncing = true;
@@ -202,14 +462,14 @@
         Date.now() - lastLocalMutationAt > 600
       ) {
         const activeEl = document.activeElement;
-        const isTypingCard =
+        const isEditingCard =
           !isViewMode &&
-          activeEl?.tagName === "INPUT" &&
+          (activeEl?.tagName === "INPUT" || activeEl?.tagName === "SELECT") &&
           activeEl.closest(".city-card") !== null;
 
-        cities = data.cities;
+        cities = data.cities.map(normalizeCityObj);
         lastSyncedUpdatedAt = data.updatedAt;
-        if (!isTypingCard && !isDragging) {
+        if (!isEditingCard && !isDragging) {
           renderCities();
         }
       }
@@ -230,7 +490,9 @@
     }
   }
 
-  // ユーティリティ
+  // =========================================================
+  // 6. 都市データ操作・計算
+  // =========================================================
   function formatTime(totalSeconds, showDecimal = true) {
     if (totalSeconds <= 0) return showDecimal ? "00:00.0" : "00:00";
     const mins = Math.floor(totalSeconds / 60);
@@ -248,6 +510,8 @@
       name: name || `都市 ${cities.length + 1}`,
       marchMin: 0,
       marchSec: 30,
+      petEnabled: false,
+      petLevel: DEFAULT_PET_LEVEL,
       waitMin: 5,
       waitSec: 0,
       isRunning: false,
@@ -261,17 +525,21 @@
     return Math.max(0, city.waitMin) * 60 + Math.max(0, city.waitSec);
   }
 
-  function getConfiguredMarchSec(city) {
+  function getBaseMarchSec(city) {
     return Math.max(0, city.marchMin) * 60 + Math.max(0, city.marchSec);
   }
 
-  function calcCityTimes(city, now) {
-    const marchSec = getConfiguredMarchSec(city);
+  function getEffectiveMarchSec(city) {
+    return calcEffectiveMarchSec(getBaseMarchSec(city), city.petEnabled, city.petLevel);
+  }
+
+  function calcCityTimes(city, timerEpochNow) {
+    const marchSec = getEffectiveMarchSec(city);
     let currentWaitSec = city.pausedRemainingWaitSec;
     let elapsedAfterWait = 0;
 
     if (city.isRunning && city.startTimestamp !== null) {
-      const elapsed = (now - city.startTimestamp) / 1000;
+      const elapsed = (timerEpochNow - city.startTimestamp) / 1000;
       const diff = city.initialTotalWaitSec - elapsed;
       if (diff >= 0) {
         currentWaitSec = diff;
@@ -302,8 +570,9 @@
     const city = cities.find((c) => c.id === id);
     if (!city) return;
 
+    const nowEpoch = getTimerEpochMs();
     if (city.isRunning) {
-      const elapsed = (Date.now() - city.startTimestamp) / 1000;
+      const elapsed = (nowEpoch - city.startTimestamp) / 1000;
       city.pausedRemainingWaitSec = Math.max(0, city.initialTotalWaitSec - elapsed);
       city.isRunning = false;
       city.startTimestamp = null;
@@ -312,7 +581,7 @@
         city.pausedRemainingWaitSec = getConfiguredWaitSec(city);
       }
       city.initialTotalWaitSec = city.pausedRemainingWaitSec;
-      city.startTimestamp = Date.now();
+      city.startTimestamp = nowEpoch;
       city.isRunning = true;
     }
     renderCities();
@@ -330,7 +599,9 @@
     pushStateToServer();
   }
 
-  // 5. 編集画面用：自由に動かせるドラッグ並び替え（ゴースト追従＋自動スクロール）
+  // =========================================================
+  // 7. 編集画面用：自由ドラッグ並び替え（ゴースト追従＋自動スクロール）
+  // =========================================================
   function attachDragHandler(handle, card) {
     handle.addEventListener("pointerdown", (e) => {
       if (e.button !== undefined && e.button !== 0) return;
@@ -344,8 +615,11 @@
       const offsetX = e.clientX - startRect.left;
       const offsetY = e.clientY - startRect.top;
 
-      // マウス/指に追従する浮遊クローンを作成
       const ghost = card.cloneNode(true);
+      const origSelect = card.querySelector(".city-pet-level");
+      const ghostSelect = ghost.querySelector(".city-pet-level");
+      if (origSelect && ghostSelect) ghostSelect.value = origSelect.value;
+
       ghost.classList.remove("is-drag-placeholder");
       ghost.classList.add("drag-ghost");
       ghost.style.width = `${startRect.width}px`;
@@ -353,19 +627,16 @@
       ghost.style.transform = `translate3d(${startRect.left}px, ${startRect.top}px, 0) scale(1.02)`;
       document.body.appendChild(ghost);
 
-      // 元のカードは移動先の青い破線プレースホルダーにする
       card.classList.add("is-drag-placeholder");
 
       let pointerX = e.clientX;
       let pointerY = e.clientY;
       let scrollRafId = null;
 
-      // 現在のポインター位置から最も自然な挿入位置を計算して入れ替え
       const reorderPlaceholder = (x, y) => {
         const allCards = Array.from(cityListEl.querySelectorAll(".city-card"));
         if (allCards.length <= 1) return;
 
-        // 1. ポインターが他のカードの矩形内にあるか確認
         let targetCard = null;
         for (const other of allCards) {
           if (other === card) continue;
@@ -376,7 +647,6 @@
           }
         }
 
-        // 2. 隙間や余白にある場合は、最も近いカードとの位置関係で先頭・末尾などへ移動
         if (!targetCard) {
           const first = allCards[0];
           const last = allCards[allCards.length - 1];
@@ -403,7 +673,6 @@
         }
       };
 
-      // 画面の上下端での自動スクロール
       const autoScrollLoop = () => {
         if (!isDragging) return;
         const edge = 70;
@@ -450,24 +719,43 @@
         document.body.classList.remove("is-dragging-any");
         isDragging = false;
 
-        // DOMの新しい並び順から cities 配列を更新
         const orderedIds = Array.from(cityListEl.querySelectorAll(".city-card")).map(
           (el) => el.dataset.id
         );
         const cityMap = new Map(cities.map((c) => [c.id, c]));
         cities = orderedIds.map((id) => cityMap.get(id)).filter(Boolean);
 
-        // 枠の色や表示を即座に再反映し、サーバーへ同期
         updateDisplay();
         pushStateToServer();
       };
 
-      // window に登録することで DOM 移動中も絶対にイベントが途切れない
       window.addEventListener("pointermove", onPointerMove);
       window.addEventListener("pointerup", finishDrag);
       window.addEventListener("pointercancel", finishDrag);
       window.addEventListener("blur", finishDrag);
     });
+  }
+
+  // =========================================================
+  // 8. 画面描画・リアルタイム更新
+  // =========================================================
+  function updateCityPetRowUI(card, city) {
+    const toggleBtn = card.querySelector(".city-pet-toggle");
+    const pill = card.querySelector(".city-effective-pill");
+    if (!toggleBtn || !pill) return;
+
+    const pct = getPetBonusPct(city.petLevel);
+    if (city.petEnabled) {
+      toggleBtn.classList.add("is-on");
+      toggleBtn.textContent = `🐾 ペット: ON (+${pct}%)`;
+      const effSec = getEffectiveMarchSec(city);
+      pill.style.display = "inline-block";
+      pill.textContent = `適用 ${formatTime(effSec, true)}`;
+    } else {
+      toggleBtn.classList.remove("is-on");
+      toggleBtn.textContent = `🐾 ペット: OFF`;
+      pill.style.display = "none";
+    }
   }
 
   function renderCities() {
@@ -494,10 +782,17 @@
 
       if (isViewMode) {
         // 【見るだけページ用】
+        const petBadgeHtml = city.petEnabled
+          ? `<span class="pet-badge-mini">🐾 ペットLv.${city.petLevel}</span>`
+          : "";
+
         card.innerHTML = `
           <div class="card-top">
             <span class="city-title-view">${escapeHtml(city.name)}</span>
-            <span class="status-badge" data-role="status">待機中</span>
+            <div class="view-badges">
+              ${petBadgeHtml}
+              <span class="status-badge" data-role="status">待機中</span>
+            </div>
           </div>
 
           <div class="result-panel">
@@ -505,11 +800,15 @@
               <span class="arrival-label">相手の集結着弾まで</span>
               <span class="arrival-time" data-role="arrival">--:--.-</span>
             </div>
+            <div class="arrival-clock-row">
+              <span>着弾予定 (ホワサバ時間)</span>
+              <strong data-role="arrival-clock">--:--:--</strong>
+            </div>
             <div class="launch-list" data-role="launch-list"></div>
           </div>
         `;
       } else {
-        // 【編集ページ用】ドラッグハンドル付き
+        // 【編集ページ用】
         card.innerHTML = `
           <div class="card-top">
             <span class="drag-handle" title="ドラッグして並び替え">☰</span>
@@ -518,10 +817,17 @@
           </div>
 
           <div class="input-group">
-            <div class="input-label"><span>① 行軍時間（相手の移動時間）</span></div>
+            <div class="input-label"><span>① 行軍時間（相手の標準移動時間）</span></div>
             <div class="time-inputs">
               <label><input type="number" class="march-min" min="0" max="99" value="${city.marchMin}" /> 分</label>
               <label><input type="number" class="march-sec" min="0" max="59" value="${city.marchSec}" /> 秒</label>
+            </div>
+            <div class="city-pet-row">
+              <button type="button" class="btn btn-xs pet-toggle-btn city-pet-toggle">🐾 ペット: OFF</button>
+              <select class="pet-level-select city-pet-level">
+                ${buildPetLevelOptionsHtml(city.petLevel)}
+              </select>
+              <span class="effective-march-pill city-effective-pill" style="display: none;"></span>
             </div>
           </div>
 
@@ -539,6 +845,10 @@
               <span class="arrival-label">集結到着まで</span>
               <span class="arrival-time" data-role="arrival">--:--.-</span>
             </div>
+            <div class="arrival-clock-row">
+              <span>着弾予定 (ホワサバ時間)</span>
+              <strong data-role="arrival-clock">--:--:--</strong>
+            </div>
             <div class="sub-row">
               <span>出発までの残り待ち時間</span>
               <strong data-role="wait-rem">--:--.-</strong>
@@ -554,6 +864,8 @@
           </div>
         `;
 
+        updateCityPetRowUI(card, city);
+
         const dragHandle = card.querySelector(".drag-handle");
         attachDragHandler(dragHandle, card);
 
@@ -568,10 +880,26 @@
         const syncMarch = () => {
           city.marchMin = Math.max(0, parseInt(marchMinInput.value, 10) || 0);
           city.marchSec = Math.max(0, parseInt(marchSecInput.value, 10) || 0);
+          updateCityPetRowUI(card, city);
           schedulePushState();
         };
         marchMinInput.addEventListener("input", syncMarch);
         marchSecInput.addEventListener("input", syncMarch);
+
+        const petToggleBtn = card.querySelector(".city-pet-toggle");
+        const petLevelSelect = card.querySelector(".city-pet-level");
+        petToggleBtn.addEventListener("click", () => {
+          city.petEnabled = !city.petEnabled;
+          updateCityPetRowUI(card, city);
+          updateDisplay();
+          pushStateToServer();
+        });
+        petLevelSelect.addEventListener("change", () => {
+          city.petLevel = parseInt(petLevelSelect.value, 10) || DEFAULT_PET_LEVEL;
+          updateCityPetRowUI(card, city);
+          updateDisplay();
+          pushStateToServer();
+        });
 
         const waitMinInput = card.querySelector(".wait-min");
         const waitSecInput = card.querySelector(".wait-sec");
@@ -598,30 +926,43 @@
     updateDisplay();
   }
 
-  function updateCardLaunchList(launchListEl, activeMarches, arrivalRemainingSec) {
+  function updateCardLaunchList(launchListEl, activeMarches, arrivalRemainingSec, gameNowMs, isRunning) {
     if (activeMarches.length === 0) {
       if (isViewMode) {
         if (!launchListEl.querySelector(".launch-placeholder")) {
+          launchListEl.dataset.sig = "";
           launchListEl.innerHTML = `<div class="launch-placeholder">上で自分の行軍時間を入力すると発射時間を計算します</div>`;
         }
       } else {
-        if (launchListEl.innerHTML !== "") launchListEl.innerHTML = "";
+        if (launchListEl.innerHTML !== "") {
+          launchListEl.dataset.sig = "";
+          launchListEl.innerHTML = "";
+        }
       }
       return;
     }
 
-    const signature = activeMarches.map((m) => `${m.id}:${m.name}`).join("|");
+    const signature = activeMarches
+      .map((m) => `${m.id}:${m.name}:${m.effectiveSec.toFixed(1)}:${m.petApplied ? 1 : 0}`)
+      .join("|");
+
     if (launchListEl.dataset.sig !== signature) {
       launchListEl.dataset.sig = signature;
       launchListEl.innerHTML = activeMarches
-        .map(
-          (m) => `
-          <div class="launch-alert ${isViewMode ? "view-mode-launch" : ""}" data-march-id="${m.id}">
-            <span class="launch-label">${escapeHtml(m.name)} (${formatTime(m.totalSec, false)})</span>
-            <span class="launch-val">--:--.-</span>
-          </div>
-        `
-        )
+        .map((m) => {
+          const timeLabel = m.petApplied
+            ? `🐾${formatTime(m.effectiveSec, true)}`
+            : formatTime(m.effectiveSec, false);
+          return `
+            <div class="launch-alert ${isViewMode ? "view-mode-launch" : ""}" data-march-id="${m.id}">
+              <div class="launch-left">
+                <span class="launch-label">${escapeHtml(m.name)} (${timeLabel})</span>
+                <span class="launch-clock" data-role="launch-clock">--:--:--発</span>
+              </div>
+              <span class="launch-val">--:--.-</span>
+            </div>
+          `;
+        })
         .join("");
     }
 
@@ -629,11 +970,20 @@
       const box = launchListEl.querySelector(`.launch-alert[data-march-id="${m.id}"]`);
       if (!box) return;
       const valEl = box.querySelector(".launch-val");
-      const launchDiff = arrivalRemainingSec - m.totalSec;
+      const clockEl = box.querySelector('[data-role="launch-clock"]');
+      const launchDiff = arrivalRemainingSec - m.effectiveSec;
+
+      if (isRunning && arrivalRemainingSec > 0) {
+        const launchTargetMs = gameNowMs + launchDiff * 1000;
+        clockEl.textContent = `${formatUtcClock(launchTargetMs, false)} 発`;
+      } else {
+        clockEl.textContent = "開始後に発射時刻表示";
+      }
 
       if (arrivalRemainingSec <= 0) {
         box.classList.remove("launch-now");
         valEl.textContent = "着弾済み";
+        clockEl.textContent = "着弾済み";
       } else if (launchDiff > 0) {
         box.classList.remove("launch-now");
         valEl.textContent = `あと ${formatTime(launchDiff, true)}`;
@@ -648,16 +998,20 @@
   }
 
   function updateDisplay() {
-    const now = Date.now();
-    const activeMarches = getActiveMyMarches();
+    const gameNowMs = getGameNowMs();
+    const timerEpochNow = getTimerEpochMs();
 
+    // 上部のホワサバ時間（UTC）を更新
+    gameClockDisplayEl.textContent = formatUtcClock(gameNowMs, true);
+
+    const activeMarches = getActiveMyMarches();
     const targetCities = isViewMode
       ? cities.filter((c) => c.isRunning)
       : cities;
 
     const computed = targetCities.map((city) => ({
       city,
-      ...calcCityTimes(city, now)
+      ...calcCityTimes(city, timerEpochNow)
     }));
 
     // 【見るだけモード】着弾時間が早い順に自動並び替え（着弾完了は末尾へ）
@@ -692,6 +1046,7 @@
 
       const statusEl = card.querySelector('[data-role="status"]');
       const arrivalEl = card.querySelector('[data-role="arrival"]');
+      const arrivalClockEl = card.querySelector('[data-role="arrival-clock"]');
       const waitRemEl = card.querySelector('[data-role="wait-rem"]');
       const launchListEl = card.querySelector('[data-role="launch-list"]');
 
@@ -717,11 +1072,29 @@
       }
 
       arrivalEl.textContent = formatTime(arrivalRemainingSec, true);
+
+      if (arrivalClockEl) {
+        if (city.isRunning && arrivalRemainingSec > 0) {
+          const arrivalEpochMs = gameNowMs + arrivalRemainingSec * 1000;
+          arrivalClockEl.textContent = `UTC ${formatUtcClock(arrivalEpochMs, false)}`;
+        } else if (city.isRunning && arrivalRemainingSec <= 0) {
+          arrivalClockEl.textContent = "着弾完了";
+        } else {
+          arrivalClockEl.textContent = "開始後に表示";
+        }
+      }
+
       if (waitRemEl) {
         waitRemEl.textContent = formatTime(currentWaitSec, true);
       }
 
-      updateCardLaunchList(launchListEl, activeMarches, arrivalRemainingSec);
+      updateCardLaunchList(
+        launchListEl,
+        activeMarches,
+        arrivalRemainingSec,
+        gameNowMs,
+        city.isRunning
+      );
     });
   }
 
@@ -742,18 +1115,19 @@
     return shareUrl.toString();
   }
 
+  // イベント登録（編集モード用）
   if (!isViewMode) {
     addCityBtn.addEventListener("click", addCity);
 
     startAllBtn.addEventListener("click", () => {
-      const now = Date.now();
+      const nowEpoch = getTimerEpochMs();
       cities.forEach((city) => {
         if (!city.isRunning) {
           if (city.pausedRemainingWaitSec <= 0) {
             city.pausedRemainingWaitSec = getConfiguredWaitSec(city);
           }
           city.initialTotalWaitSec = city.pausedRemainingWaitSec;
-          city.startTimestamp = now;
+          city.startTimestamp = nowEpoch;
           city.isRunning = true;
         }
       });
@@ -797,6 +1171,9 @@
     });
   }
 
+  // 初期化実行
+  loadClockOffset();
+  loadMyPet();
   loadMyMarches();
   pullStateFromServer(true);
   setInterval(updateDisplay, 100);
