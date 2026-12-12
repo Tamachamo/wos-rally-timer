@@ -13,6 +13,45 @@
   </header>
 
   <main class="container">
+    <!-- ホワサバ内時間（UTC）同期パネル -->
+    <section class="clock-box">
+      <div class="clock-main-row">
+        <div class="clock-display-wrap">
+          <span class="clock-title">🕒 ホワサバ時間 (UTC)</span>
+          <span id="gameClockDisplay" class="clock-time">--:--:--</span>
+          <span id="clockOffsetBadge" class="clock-offset-badge">端末UTC標準</span>
+        </div>
+        <button id="toggleClockSyncBtn" class="btn btn-ghost btn-sm">⚙ 時間同期</button>
+      </div>
+
+      <div id="clockSyncPanel" class="clock-sync-panel" style="display: none;">
+        <p class="clock-sync-guide">
+          ゲーム画面上部のUTC時刻を見ながら、数秒先の時刻をセットし、ゲーム内時計がその時刻になった瞬間に <strong>「▶ 同期スタート」</strong> を押してください。
+        </p>
+        <div class="clock-sync-controls">
+          <div class="clock-time-inputs">
+            <label><input type="number" id="syncHour" min="0" max="23" value="0" /> 時</label>
+            <span>:</span>
+            <label><input type="number" id="syncMin" min="0" max="59" value="0" /> 分</label>
+            <span>:</span>
+            <label><input type="number" id="syncSec" min="0" max="59" value="0" /> 秒</label>
+          </div>
+          <div class="clock-sync-btns">
+            <button id="fillNextSyncTimeBtn" class="btn btn-secondary btn-sm">⏱ 次の区切り秒をセット</button>
+            <button id="applyClockSyncBtn" class="btn btn-success btn-sm">▶ 同期スタート</button>
+          </div>
+        </div>
+        <div class="clock-nudge-row">
+          <span class="nudge-label">微調整:</span>
+          <button class="btn btn-ghost btn-xs clock-nudge-btn" data-delta="-1000">-1秒</button>
+          <button class="btn btn-ghost btn-xs clock-nudge-btn" data-delta="-100">-0.1秒</button>
+          <button class="btn btn-ghost btn-xs clock-nudge-btn" data-delta="100">+0.1秒</button>
+          <button class="btn btn-ghost btn-xs clock-nudge-btn" data-delta="1000">+1秒</button>
+          <button id="resetClockSyncBtn" class="btn btn-danger btn-xs">端末UTCに戻す</button>
+        </div>
+      </div>
+    </section>
+
     <!-- 部屋（共有URL）コントロール -->
     <section class="share-box">
       <div class="share-info">
@@ -27,17 +66,39 @@
       </div>
     </section>
 
-    <!-- 自分の行軍時間（複数登録対応・端末ごとに個別保存） -->
+    <!-- 自分の行軍時間（複数登録＋ペット速度UP対応・端末ごとに個別保存） -->
     <section class="my-march-box">
       <div class="my-march-top">
         <div class="my-march-header">
           <span class="badge">あなた専用（他の人には見えません）</span>
-          <h2>自分の行軍時間（複数登録可）</h2>
+          <h2>自分の行軍時間（標準・複数登録可）</h2>
         </div>
         <button id="addMyMarchBtn" class="btn btn-primary btn-sm">＋ 行軍を追加</button>
       </div>
+
+      <!-- 自分用ペットスキル切替バー -->
+      <div class="pet-bar">
+        <button id="myPetToggleBtn" class="btn pet-toggle-btn btn-sm" type="button">
+          🐾 ペット速度UP: OFF
+        </button>
+        <label class="pet-level-wrap">
+          <span>スキルLv:</span>
+          <select id="myPetLevelSelect" class="pet-level-select">
+            <option value="1">Lv.1 (+15%)</option>
+            <option value="2">Lv.2 (+17%)</option>
+            <option value="3">Lv.3 (+19%)</option>
+            <option value="4">Lv.4 (+21%)</option>
+            <option value="5">Lv.5 (+23%)</option>
+            <option value="6">Lv.6 (+25%)</option>
+            <option value="7">Lv.7 (+27%)</option>
+            <option value="8" selected>Lv.8 (+30%)</option>
+          </select>
+        </label>
+        <span id="myPetStatusNote" class="pet-note">標準行軍時間を適用中</span>
+      </div>
+
       <div id="myMarchList" class="my-march-list"></div>
-      <p class="hint">※登録した行軍ごとに、各都市カードへ「発射までの残り時間」を別々に表示します。</p>
+      <p class="hint">※標準行軍時間を入力しておくと、上のボタンでペット使用時の短縮時間をいつでもON/OFF切り替えできます。</p>
     </section>
 
     <!-- コントロールバー（編集モードのみ表示） -->
