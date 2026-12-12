@@ -270,7 +270,7 @@ body.is-dragging-any * {
   flex-wrap: wrap;
 }
 
-/* 自分の行軍時間ボックス（複数対応） */
+/* 自分の行軍時間ボックス（複数＆個別ペット対応） */
 .my-march-box {
   background-color: var(--card-bg);
   border: 1px solid #0284c7;
@@ -308,24 +308,16 @@ body.is-dragging-any * {
   font-weight: bold;
 }
 
-/* ペットスキル切替バー（自分用＆都市カード用共通） */
-.pet-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  flex-wrap: wrap;
-  background-color: #0f172a;
-  border: 1px solid #334155;
-  border-radius: 8px;
-  padding: 0.5rem 0.65rem;
-  margin-bottom: 0.7rem;
-}
-
-.city-pet-row {
+/* ペットスキル切替（自分用＆都市カード用共通） */
+.city-pet-row,
+.my-march-pet-row {
   display: flex;
   align-items: center;
   gap: 0.45rem;
   flex-wrap: wrap;
+}
+
+.city-pet-row {
   margin-top: 0.35rem;
 }
 
@@ -342,21 +334,13 @@ body.is-dragging-any * {
   box-shadow: 0 0 10px rgba(168, 85, 247, 0.4);
 }
 
-.pet-level-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
 .pet-level-select {
   background-color: #1e293b;
   border: 1px solid var(--card-border);
   color: var(--text);
   font-size: 0.82rem;
   font-weight: 600;
-  padding: 0.3rem 0.45rem;
+  padding: 0.28rem 0.45rem;
   border-radius: 6px;
   cursor: pointer;
 }
@@ -364,16 +348,6 @@ body.is-dragging-any * {
 .pet-level-select:focus {
   outline: none;
   border-color: var(--pet);
-}
-
-.pet-note {
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
-.pet-note.is-on {
-  color: #d8b4fe;
-  font-weight: 700;
 }
 
 .effective-march-pill {
@@ -390,18 +364,28 @@ body.is-dragging-any * {
 .my-march-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.55rem;
 }
 
 .my-march-item {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 0.45rem;
   background-color: #0f172a;
   border: 1px solid #334155;
   border-radius: 8px;
-  padding: 0.5rem 0.65rem;
+  padding: 0.6rem 0.7rem;
+}
+
+.my-march-item.is-pet-on {
+  border-color: rgba(168, 85, 247, 0.7);
+}
+
+.my-march-main-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 .my-march-name {
@@ -412,7 +396,7 @@ body.is-dragging-any * {
   font-weight: 600;
   padding: 0.35rem 0.55rem;
   border-radius: 6px;
-  width: 125px;
+  width: 130px;
   flex-shrink: 0;
 }
 
