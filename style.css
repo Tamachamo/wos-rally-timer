@@ -5,6 +5,7 @@
   --text: #f8fafc;
   --text-muted: #94a3b8;
   --primary: #38bdf8;
+  --jst: #fde047;
   --success: #22c55e;
   --warning: #f59e0b;
   --danger: #ef4444;
@@ -60,7 +61,7 @@ body.is-dragging-any * {
   padding: 1rem;
 }
 
-/* ホワサバ内時間（UTC）同期ボックス */
+/* ホワサバ内時間（UTC）＆日本時間（JST）同期ボックス */
 .clock-box {
   background-color: #0b132b;
   border: 1px solid #334155;
@@ -84,18 +85,33 @@ body.is-dragging-any * {
   flex-wrap: wrap;
 }
 
+.clock-unit {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.clock-divider {
+  color: #475569;
+  font-weight: 700;
+}
+
 .clock-title {
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: #cbd5e1;
 }
 
 .clock-time {
-  font-size: 1.4rem;
+  font-size: 1.35rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: #38bdf8;
+  color: var(--primary);
   letter-spacing: 0.03em;
+}
+
+.clock-time-jst {
+  color: var(--jst);
 }
 
 .clock-offset-badge {
@@ -139,6 +155,17 @@ body.is-dragging-any * {
   display: flex;
   align-items: center;
   gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.sync-tz-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--primary);
+  background-color: #1e293b;
+  border: 1px solid #334155;
+  padding: 0.25rem 0.45rem;
+  border-radius: 6px;
 }
 
 .clock-time-inputs input[type="number"] {
@@ -157,6 +184,18 @@ body.is-dragging-any * {
   display: flex;
   gap: 0.45rem;
   flex-wrap: wrap;
+}
+
+.sync-jst-preview {
+  font-size: 0.84rem;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-jst-preview strong {
+  color: var(--jst);
+  font-size: 0.95rem;
+  margin-left: 0.25rem;
 }
 
 .clock-nudge-row {
@@ -693,10 +732,29 @@ body.is-dragging-any * {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
   font-size: 0.8rem;
   color: #93c5fd;
-  margin-top: 0.15rem;
+  margin-top: 0.2rem;
   font-variant-numeric: tabular-nums;
+}
+
+.arrival-clock-values {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.jst-time-text {
+  color: var(--jst);
+  font-weight: 700;
+}
+
+.utc-time-text {
+  color: #93c5fd;
+  font-weight: 600;
 }
 
 .sub-row {
@@ -744,10 +802,15 @@ body.is-dragging-any * {
 }
 
 .launch-clock {
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: #93c5fd;
   font-variant-numeric: tabular-nums;
+}
+
+.launch-clock .jst-inline {
+  color: var(--jst);
+  font-weight: 700;
 }
 
 .launch-val {
@@ -775,8 +838,9 @@ body.is-dragging-any * {
   animation: pulse 0.8s infinite alternate;
 }
 
-.launch-now .launch-clock {
-  color: #fee2e2;
+.launch-now .launch-clock,
+.launch-now .launch-clock .jst-inline {
+  color: #fef08a;
 }
 
 .launch-placeholder {
