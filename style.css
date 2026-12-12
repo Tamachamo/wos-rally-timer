@@ -8,6 +8,8 @@
   --success: #22c55e;
   --warning: #f59e0b;
   --danger: #ef4444;
+  --pet: #a855f7;
+  --pet-dark: #581c87;
 }
 
 * {
@@ -56,6 +58,117 @@ body.is-dragging-any * {
   max-width: 1100px;
   margin: 0 auto;
   padding: 1rem;
+}
+
+/* ホワサバ内時間（UTC）同期ボックス */
+.clock-box {
+  background-color: #0b132b;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.clock-main-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.clock-display-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.clock-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.clock-time {
+  font-size: 1.4rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #38bdf8;
+  letter-spacing: 0.03em;
+}
+
+.clock-offset-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+  background-color: #1e293b;
+  color: #94a3b8;
+  border: 1px solid #334155;
+}
+
+.clock-offset-badge.is-synced {
+  background-color: #064e3b;
+  color: #6ee7b7;
+  border-color: #10b981;
+}
+
+.clock-sync-panel {
+  margin-top: 0.8rem;
+  padding-top: 0.8rem;
+  border-top: 1px dashed #334155;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.clock-sync-guide {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+}
+
+.clock-sync-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.clock-time-inputs {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.clock-time-inputs input[type="number"] {
+  width: 56px;
+  background-color: #1e293b;
+  border: 1px solid var(--card-border);
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 700;
+  padding: 0.35rem;
+  border-radius: 6px;
+  text-align: center;
+}
+
+.clock-sync-btns {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.clock-nudge-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.nudge-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
 }
 
 /* 共有URLバー */
@@ -133,7 +246,7 @@ body.is-dragging-any * {
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
-  margin-bottom: 0.7rem;
+  margin-bottom: 0.65rem;
 }
 
 .my-march-header {
@@ -154,6 +267,85 @@ body.is-dragging-any * {
   padding: 0.15rem 0.5rem;
   border-radius: 999px;
   font-weight: bold;
+}
+
+/* ペットスキル切替バー（自分用＆都市カード用共通） */
+.pet-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+  margin-bottom: 0.7rem;
+}
+
+.city-pet-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-top: 0.35rem;
+}
+
+.pet-toggle-btn {
+  background-color: #334155;
+  color: #e2e8f0;
+  border: 1px solid #475569;
+}
+
+.pet-toggle-btn.is-on {
+  background-color: var(--pet);
+  color: #fff;
+  border-color: #d8b4fe;
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.4);
+}
+
+.pet-level-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.pet-level-select {
+  background-color: #1e293b;
+  border: 1px solid var(--card-border);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.3rem 0.45rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pet-level-select:focus {
+  outline: none;
+  border-color: var(--pet);
+}
+
+.pet-note {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.pet-note.is-on {
+  color: #d8b4fe;
+  font-weight: 700;
+}
+
+.effective-march-pill {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.16rem 0.5rem;
+  border-radius: 6px;
+  background-color: rgba(168, 85, 247, 0.2);
+  border: 1px solid var(--pet);
+  color: #e9d5ff;
+  font-variant-numeric: tabular-nums;
 }
 
 .my-march-list {
@@ -181,7 +373,7 @@ body.is-dragging-any * {
   font-weight: 600;
   padding: 0.35rem 0.55rem;
   border-radius: 6px;
-  width: 130px;
+  width: 125px;
   flex-shrink: 0;
 }
 
@@ -233,7 +425,7 @@ body.is-dragging-any * {
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
-  transition: opacity 0.15s, transform 0.05s;
+  transition: opacity 0.15s, transform 0.05s, background-color 0.15s;
 }
 
 .btn:active {
@@ -243,6 +435,12 @@ body.is-dragging-any * {
 .btn-sm {
   padding: 0.38rem 0.7rem;
   font-size: 0.8rem;
+}
+
+.btn-xs {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.75rem;
+  border-radius: 6px;
 }
 
 .btn-primary {
@@ -279,7 +477,7 @@ body.is-dragging-any * {
 /* 都市グリッド */
 .city-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(315px, 1fr));
   gap: 1rem;
 }
 
@@ -348,6 +546,23 @@ body.is-dragging-any * {
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem;
+}
+
+.view-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.pet-badge-mini {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  background-color: var(--pet-dark);
+  border: 1px solid var(--pet);
+  color: #f3e8ff;
 }
 
 .drag-handle {
@@ -442,9 +657,13 @@ body.is-dragging-any * {
   font-weight: 700;
   padding: 0.15rem 0.5rem;
   border-radius: 4px;
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.35rem;
   background-color: #334155;
   color: #e2e8f0;
+}
+
+.view-badges .status-badge {
+  margin-bottom: 0;
 }
 
 .status-waiting { background-color: #15803d; color: #fff; }
@@ -468,6 +687,16 @@ body.is-dragging-any * {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: var(--primary);
+}
+
+.arrival-clock-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  color: #93c5fd;
+  margin-top: 0.15rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .sub-row {
@@ -501,11 +730,24 @@ body.is-dragging-any * {
   gap: 0.5rem;
 }
 
+.launch-left {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .launch-label {
   color: #e2e8f0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.launch-clock {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #93c5fd;
+  font-variant-numeric: tabular-nums;
 }
 
 .launch-val {
@@ -514,7 +756,7 @@ body.is-dragging-any * {
 }
 
 .launch-alert.view-mode-launch {
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   padding: 0.6rem 0.8rem;
   background-color: #0c4a6e;
   border-color: #0284c7;
@@ -531,6 +773,10 @@ body.is-dragging-any * {
   border-color: #f87171 !important;
   color: #fff !important;
   animation: pulse 0.8s infinite alternate;
+}
+
+.launch-now .launch-clock {
+  color: #fee2e2;
 }
 
 .launch-placeholder {
