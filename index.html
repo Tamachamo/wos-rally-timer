@@ -13,12 +13,19 @@
   </header>
 
   <main class="container">
-    <!-- ホワサバ内時間（UTC）同期パネル -->
+    <!-- ホワサバ内時間（UTC）＆日本時間（JST）同期パネル -->
     <section class="clock-box">
       <div class="clock-main-row">
         <div class="clock-display-wrap">
-          <span class="clock-title">🕒 ホワサバ時間 (UTC)</span>
-          <span id="gameClockDisplay" class="clock-time">--:--:--</span>
+          <div class="clock-unit">
+            <span class="clock-title">🕒 ホワサバ (UTC)</span>
+            <span id="gameClockDisplay" class="clock-time">--:--:--.-</span>
+          </div>
+          <span class="clock-divider">/</span>
+          <div class="clock-unit">
+            <span class="clock-title">🇯🇵 日本時間 (JST)</span>
+            <span id="jstClockDisplay" class="clock-time clock-time-jst">--:--:--.-</span>
+          </div>
           <span id="clockOffsetBadge" class="clock-offset-badge">端末UTC標準</span>
         </div>
         <button id="toggleClockSyncBtn" class="btn btn-ghost btn-sm">⚙ 時間同期</button>
@@ -30,6 +37,7 @@
         </p>
         <div class="clock-sync-controls">
           <div class="clock-time-inputs">
+            <span class="sync-tz-label">UTC</span>
             <label><input type="number" id="syncHour" min="0" max="23" value="0" /> 時</label>
             <span>:</span>
             <label><input type="number" id="syncMin" min="0" max="59" value="0" /> 分</label>
@@ -40,6 +48,9 @@
             <button id="fillNextSyncTimeBtn" class="btn btn-secondary btn-sm">⏱ 次の区切り秒をセット</button>
             <button id="applyClockSyncBtn" class="btn btn-success btn-sm">▶ 同期スタート</button>
           </div>
+        </div>
+        <div class="sync-jst-preview">
+          日本時間 (JST) 換算: <strong id="syncJstPreview">--:--:--</strong>
         </div>
         <div class="clock-nudge-row">
           <span class="nudge-label">微調整:</span>
