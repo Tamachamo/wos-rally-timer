@@ -5,6 +5,8 @@
   --text: #f8fafc;
   --text-muted: #94a3b8;
   --primary: #38bdf8;
+  --ally: #10b981;
+  --ally-light: #6ee7b7;
   --jst: #fde047;
   --success: #22c55e;
   --warning: #f59e0b;
@@ -216,7 +218,7 @@ body.is-dragging-any * {
   border: 1px solid #3b82f6;
   border-radius: 10px;
   padding: 0.8rem 1rem;
-  margin-bottom: 1rem;
+  margin-bottom: 0.9rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -270,6 +272,85 @@ body.is-dragging-any * {
   flex-wrap: wrap;
 }
 
+/* 表示フィルタータブ */
+.section-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.1rem;
+  flex-wrap: wrap;
+}
+
+.section-tab-btn {
+  flex: 1 1 140px;
+  background-color: var(--card-bg);
+  color: var(--text-muted);
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  padding: 0.55rem 0.85rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.section-tab-btn.is-active {
+  background-color: #0c4a6e;
+  color: #fff;
+  border-color: var(--primary);
+}
+
+/* セクション共通 */
+.feature-section {
+  margin-bottom: 1.75rem;
+}
+
+.section-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 2px solid var(--card-border);
+}
+
+.section-heading {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.ally-heading {
+  color: var(--ally-light);
+}
+
+.enemy-heading {
+  color: var(--primary);
+}
+
+/* 味方集結ツールバー */
+.stagger-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  padding: 0.3rem 0.6rem;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+}
+
+.stagger-input-wrap input[type="number"] {
+  width: 54px;
+  background-color: #0f172a;
+  border: 1px solid var(--card-border);
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 700;
+  padding: 0.22rem;
+  border-radius: 5px;
+  text-align: center;
+}
+
 /* 自分の行軍時間ボックス（複数＆個別ペット対応） */
 .my-march-box {
   background-color: var(--card-bg);
@@ -295,8 +376,8 @@ body.is-dragging-any * {
   flex-wrap: wrap;
 }
 
-.my-march-header h2 {
-  font-size: 1rem;
+.my-march-header h3 {
+  font-size: 0.98rem;
 }
 
 .badge {
@@ -308,7 +389,7 @@ body.is-dragging-any * {
   font-weight: bold;
 }
 
-/* ペットスキル切替（自分用＆都市カード用共通） */
+/* ペットスキル切替 */
 .city-pet-row,
 .my-march-pet-row {
   display: flex;
@@ -429,8 +510,8 @@ body.is-dragging-any * {
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  margin-bottom: 1.2rem;
+  gap: 0.55rem;
+  margin-bottom: 1rem;
   flex-wrap: wrap;
 }
 
@@ -444,8 +525,8 @@ body.is-dragging-any * {
 .btn {
   border: none;
   border-radius: 8px;
-  padding: 0.6rem 1rem;
-  font-size: 0.9rem;
+  padding: 0.58rem 0.95rem;
+  font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
   transition: opacity 0.15s, transform 0.05s, background-color 0.15s;
@@ -469,6 +550,11 @@ body.is-dragging-any * {
 .btn-primary {
   background-color: var(--primary);
   color: #0f172a;
+}
+
+.btn-ally {
+  background-color: var(--ally);
+  color: #052e16;
 }
 
 .btn-success {
@@ -497,7 +583,7 @@ body.is-dragging-any * {
   color: var(--text);
 }
 
-/* 都市グリッド */
+/* カードグリッド */
 .city-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(315px, 1fr));
@@ -509,20 +595,21 @@ body.is-dragging-any * {
   background-color: var(--card-bg);
   border: 1px dashed var(--card-border);
   border-radius: 12px;
-  padding: 2.5rem 1rem;
+  padding: 2rem 1rem;
   text-align: center;
   color: var(--text-muted);
-  font-size: 0.95rem;
+  font-size: 0.92rem;
 }
 
-.city-card {
+.city-card,
+.ally-card {
   background-color: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 12px;
   padding: 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.8rem;
   transition: border-color 0.18s;
 }
 
@@ -539,19 +626,47 @@ body.is-dragging-any * {
   opacity: 0.75;
 }
 
+/* 味方集結カード状態スタイル */
+.ally-card {
+  border-color: #065f46;
+}
+
+.ally-card.is-ally-disabled {
+  border-color: var(--card-border);
+  opacity: 0.6;
+}
+
+.ally-card.is-ally-soon {
+  border-color: var(--warning);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+}
+
+.ally-card.is-ally-now {
+  border-color: var(--danger);
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.45);
+}
+
+.ally-card.is-ally-done {
+  border-color: #475569;
+  opacity: 0.72;
+}
+
 /* ドラッグ中のドロップ先プレースホルダー */
-.city-card.is-drag-placeholder {
+.city-card.is-drag-placeholder,
+.ally-card.is-drag-placeholder {
   border: 2px dashed var(--primary) !important;
   background-color: rgba(56, 189, 248, 0.08) !important;
   opacity: 0.45 !important;
 }
 
-.city-card.is-drag-placeholder > * {
+.city-card.is-drag-placeholder > *,
+.ally-card.is-drag-placeholder > * {
   visibility: hidden;
 }
 
 /* 指・マウスに追従する浮遊カード（ゴースト） */
-.city-card.drag-ghost {
+.city-card.drag-ghost,
+.ally-card.drag-ghost {
   position: fixed;
   top: 0;
   left: 0;
@@ -647,17 +762,18 @@ body.is-dragging-any * {
 .time-inputs {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
+  flex-wrap: wrap;
 }
 
 .time-inputs input[type="number"] {
-  width: 68px;
+  width: 64px;
   background-color: #0f172a;
   border: 1px solid var(--card-border);
   color: var(--text);
   font-size: 1.05rem;
   font-weight: 600;
-  padding: 0.4rem;
+  padding: 0.38rem;
   border-radius: 6px;
   text-align: center;
 }
@@ -666,12 +782,28 @@ body.is-dragging-any * {
   opacity: 0.5;
 }
 
+.ally-hms-inputs input[type="number"] {
+  width: 56px;
+}
+
+.ally-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  margin-top: 0.25rem;
+}
+
 /* 計算結果ディスプレイ */
 .result-panel {
   background-color: #0f172a;
   border-radius: 8px;
   padding: 0.85rem;
   border: 1px solid #334155;
+}
+
+.ally-result-panel {
+  border-color: #065f46;
 }
 
 .status-badge {
@@ -693,11 +825,17 @@ body.is-dragging-any * {
 .status-marching { background-color: #b45309; color: #fff; }
 .status-arrived { background-color: #b91c1c; color: #fff; }
 
+.status-ally-wait { background-color: #047857; color: #fff; }
+.status-ally-soon { background-color: #d97706; color: #fff; }
+.status-ally-now { background-color: #dc2626; color: #fff; animation: pulse 0.7s infinite alternate; }
+.status-ally-done { background-color: #475569; color: #e2e8f0; }
+
 .arrival-row {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   margin-top: 0.25rem;
+  gap: 0.5rem;
 }
 
 .arrival-label {
@@ -712,13 +850,38 @@ body.is-dragging-any * {
   color: var(--primary);
 }
 
+.ally-countdown {
+  font-size: 1.85rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ally-light);
+}
+
+.ally-countdown.is-soon {
+  color: #fbbf24;
+}
+
+.ally-countdown.is-now {
+  font-size: 1.4rem;
+  color: #fff;
+  background-color: #dc2626;
+  padding: 0.18rem 0.6rem;
+  border-radius: 6px;
+  animation: pulse 0.7s infinite alternate;
+}
+
+.ally-countdown.is-done {
+  font-size: 1.05rem;
+  color: #94a3b8;
+}
+
 .arrival-clock-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 0.4rem;
   flex-wrap: wrap;
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: #93c5fd;
   margin-top: 0.2rem;
   font-variant-numeric: tabular-nums;
