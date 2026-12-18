@@ -13,6 +13,7 @@
   --danger: #ef4444;
   --pet: #a855f7;
   --pet-dark: #581c87;
+  --pip: #ec4899;
 }
 
 * {
@@ -63,6 +64,18 @@ body.is-dragging-any * {
   padding: 1rem;
 }
 
+/* PiP用非表示メディア（iOS Safari対策でdisplay:noneにしない） */
+.pip-hidden-media {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0.001;
+  pointer-events: none;
+  z-index: -1;
+}
+
 /* ホワサバ内時間（UTC）＆日本時間（JST）同期ボックス */
 .clock-box {
   background-color: #0b132b;
@@ -84,6 +97,13 @@ body.is-dragging-any * {
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.clock-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
   flex-wrap: wrap;
 }
 
@@ -130,6 +150,23 @@ body.is-dragging-any * {
   background-color: #064e3b;
   color: #6ee7b7;
   border-color: #10b981;
+}
+
+.pip-hint-bar {
+  margin-top: 0.65rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  background-color: rgba(236, 72, 153, 0.14);
+  border: 1px solid rgba(236, 72, 153, 0.55);
+  color: #fbcfe8;
+  font-size: 0.79rem;
+  font-weight: 600;
+}
+
+.pip-hint-bar.is-error {
+  background-color: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.6);
+  color: #fecaca;
 }
 
 .clock-sync-panel {
@@ -550,6 +587,17 @@ body.is-dragging-any * {
 .btn-primary {
   background-color: var(--primary);
   color: #0f172a;
+}
+
+.btn-pip {
+  background: linear-gradient(135deg, #db2777, #9333ea);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(219, 39, 119, 0.35);
+}
+
+.btn-pip.is-active {
+  background: #dc2626;
+  box-shadow: 0 0 12px rgba(220, 38, 38, 0.5);
 }
 
 .btn-ally {
