@@ -64,16 +64,12 @@ body.is-dragging-any * {
   padding: 1rem;
 }
 
-/* PiP用非表示メディア（iOS Safari対策でdisplay:noneにしない） */
-.pip-hidden-media {
+/* Canvasのみ画面外配置（videoはiOS Safari対策で実サイズ表示） */
+.pip-offscreen-canvas {
   position: fixed;
-  right: 0;
-  bottom: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0.001;
+  left: -9999px;
+  top: -9999px;
   pointer-events: none;
-  z-index: -1;
 }
 
 /* ホワサバ内時間（UTC）＆日本時間（JST）同期ボックス */
@@ -152,21 +148,68 @@ body.is-dragging-any * {
   border-color: #10b981;
 }
 
-.pip-hint-bar {
-  margin-top: 0.65rem;
-  padding: 0.5rem 0.7rem;
-  border-radius: 8px;
-  background-color: rgba(236, 72, 153, 0.14);
+/* iPhone対応 小窓（PiP）プレビューボックス */
+.pip-preview-box {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border-radius: 10px;
+  background-color: #111827;
   border: 1px solid rgba(236, 72, 153, 0.55);
-  color: #fbcfe8;
-  font-size: 0.79rem;
-  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
 }
 
-.pip-hint-bar.is-error {
-  background-color: rgba(239, 68, 68, 0.15);
-  border-color: rgba(239, 68, 68, 0.6);
+.pip-preview-box.is-error {
+  border-color: rgba(239, 68, 68, 0.75);
+}
+
+.pip-preview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.pip-status-text {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #fbcfe8;
+}
+
+.pip-preview-box.is-error .pip-status-text {
   color: #fecaca;
+}
+
+.pip-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.pip-video-wrap {
+  display: flex;
+  justify-content: center;
+  background-color: #020617;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #334155;
+}
+
+.pip-preview-video {
+  display: block;
+  width: 100%;
+  max-width: 440px;
+  aspect-ratio: 720 / 272;
+  background-color: #0b132b;
+}
+
+.pip-ios-note {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+  line-height: 1.45;
 }
 
 .clock-sync-panel {
