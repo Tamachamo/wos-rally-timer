@@ -34,8 +34,21 @@
         </div>
       </div>
 
-      <div id="pipHintBar" class="pip-hint-bar" style="display: none;">
-        <span id="pipStatusText">🪟 小窓を表示中です。そのままホワサバを開くと上部にタイマーが残ります（ドラッグで位置調整可）。</span>
+      <!-- iPhone対応：小窓（PiP）プレビュー＆起動パネル -->
+      <div id="pipPreviewBox" class="pip-preview-box" style="display: none;">
+        <div class="pip-preview-header">
+          <span id="pipStatusText" class="pip-status-text">🪟 小窓の準備中...</span>
+          <div class="pip-preview-actions">
+            <button id="launchPipNowBtn" type="button" class="btn btn-pip btn-sm">🪟 小窓にする</button>
+            <button id="closePipPreviewBtn" type="button" class="btn btn-ghost btn-sm">✕ 閉じる</button>
+          </div>
+        </div>
+        <div class="pip-video-wrap">
+          <video id="pipVideo" class="pip-preview-video" muted playsinline webkit-playsinline autoplay controls></video>
+        </div>
+        <p class="pip-ios-note">
+          ※ iPhone（Safari）は、上の<strong>「🪟 小窓にする」</strong>を押すか、動画内の<strong>小窓アイコン（または全画面表示にしてホワサバへ切替）</strong>で小窓が浮かびます。小窓中はSafariタブを閉じないでください。
+        </p>
       </div>
 
       <div id="clockSyncPanel" class="clock-sync-panel" style="display: none;">
@@ -155,9 +168,8 @@
     </div>
   </main>
 
-  <!-- PiP（小窓）生成用の非表示メディア要素 -->
-  <canvas id="pipCanvas" width="720" height="270" class="pip-hidden-media" aria-hidden="true"></canvas>
-  <video id="pipVideo" class="pip-hidden-media" muted playsinline webkit-playsinline autoplay aria-hidden="true"></video>
+  <!-- PiP（小窓）映像生成用のオフスクリーンCanvas（16の倍数解像度） -->
+  <canvas id="pipCanvas" width="720" height="272" class="pip-offscreen-canvas" aria-hidden="true"></canvas>
 
   <script src="app.js"></script>
 </body>
