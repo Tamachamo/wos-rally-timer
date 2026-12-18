@@ -28,7 +28,14 @@
           </div>
           <span id="clockOffsetBadge" class="clock-offset-badge">端末UTC標準</span>
         </div>
-        <button id="toggleClockSyncBtn" class="btn btn-ghost btn-sm">⚙ 時間同期</button>
+        <div class="clock-header-actions">
+          <button id="togglePipBtn" type="button" class="btn btn-pip btn-sm">🪟 小窓で起動</button>
+          <button id="toggleClockSyncBtn" type="button" class="btn btn-ghost btn-sm">⚙ 時間同期</button>
+        </div>
+      </div>
+
+      <div id="pipHintBar" class="pip-hint-bar" style="display: none;">
+        <span id="pipStatusText">🪟 小窓を表示中です。そのままホワサバを開くと上部にタイマーが残ります（ドラッグで位置調整可）。</span>
       </div>
 
       <div id="clockSyncPanel" class="clock-sync-panel" style="display: none;">
@@ -147,6 +154,10 @@
       編集画面で設定・開始されると自動で表示されます。
     </div>
   </main>
+
+  <!-- PiP（小窓）生成用の非表示メディア要素 -->
+  <canvas id="pipCanvas" width="720" height="270" class="pip-hidden-media" aria-hidden="true"></canvas>
+  <video id="pipVideo" class="pip-hidden-media" muted playsinline webkit-playsinline autoplay aria-hidden="true"></video>
 
   <script src="app.js"></script>
 </body>
