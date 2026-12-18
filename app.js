@@ -1,6 +1,7 @@
 (() => {
   // 日本時間（JST = UTC+9時間）のミリ秒オフセット
   const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+  const DAY_MS = 86400000;
 
   // ペットスキルレベルごとの行軍速度上昇率（%）
   const PET_SPEED_BONUS = {
@@ -30,6 +31,18 @@
   const resetClockSyncBtn = document.getElementById("resetClockSyncBtn");
   const clockNudgeBtns = document.querySelectorAll(".clock-nudge-btn");
 
+  const sectionTabBtns = document.querySelectorAll(".section-tab-btn");
+  const allySectionEl = document.getElementById("allySection");
+  const enemySectionEl = document.getElementById("enemySection");
+  const viewAllEmptyStateEl = document.getElementById("viewAllEmptyState");
+
+  const allyEditToolbarEl = document.getElementById("allyEditToolbar");
+  const addAllyBtn = document.getElementById("addAllyBtn");
+  const allyStaggerSecEl = document.getElementById("allyStaggerSec");
+  const shiftAllAlly10sBtn = document.getElementById("shiftAllAlly10sBtn");
+  const shiftAllAlly1mBtn = document.getElementById("shiftAllAlly1mBtn");
+  const allyListEl = document.getElementById("allyList");
+
   const cityListEl = document.getElementById("cityList");
   const addCityBtn = document.getElementById("addCityBtn");
   const startAllBtn = document.getElementById("startAllBtn");
@@ -49,8 +62,10 @@
 
   // 状態変数
   let cities = [];
+  let allyRallies = [];
   let myMarches = [];
   let clockOffsetMs = 0; // ホワサバ内時間(UTC)との補正値(ms)
+  let currentTab = "all"; // "all" | "ally" | "enemy"
 
   let lastSyncedUpdatedAt = 0;
   let lastLocalMutationAt = 0;
@@ -101,6 +116,26 @@
 
   function formatJstClock(ms, showTenth = false) {
     return formatUtcClock(ms + JST_OFFSET_MS, showTenth);
+  }
+
+  function formatHmsUtcAndJst(hour, min, sec) {
+    const h = ((parseInt(hour, 10) || 0) % 24 + 24) % 24;
+    const m = ((parseInt(min, 10) || 0) % 60 + 60) % 60;
+    const s = ((parseInt(sec, 10) || 0) % 60 + 60) % 60;
+    const utcStr = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    const jstH = (h + 9) % 24;
+    const jstStr = `${String(jstH).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    return { utcStr, jstStr };
+  }
+
+  function shiftTimeHMS(hour, min, sec, deltaSec) {
+    const baseSec = (parseInt(hour, 10) || 0) * 3600 + (parseInt(min, 10) || 0) * 60 + (parseInt(sec, 10) || 0);
+    const total = ((baseSec + deltaSec) % 86400 + 86400) % 86400;
+    return {
+      hour: Math.floor(total / 3600),
+      min: Math.floor((total % 3600) / 60),
+      sec: total % 60
+    };
   }
 
   function updateSyncJstPreview() {
@@ -166,7 +201,6 @@
       0
     );
 
-    const DAY_MS = 86400000;
     let diff = targetUtcMs - nowMs;
     while (diff > DAY_MS / 2) diff -= DAY_MS;
     while (diff < -DAY_MS / 2) diff += DAY_MS;
@@ -219,7 +253,7 @@
   }
 
   // =========================================================
-  // 3. 部屋IDとモード（編集 or 見るだけ）の取得
+  // 3. 部屋ID・モード・表示タブ切替
   // =========================================================
   function generateRoomId() {
     return Math.random().toString(36).substring(2, 8);
@@ -239,10 +273,60 @@
   if (isViewMode) {
     modeBadgeEl.textContent = "👀 見るだけモード（閲覧専用）";
     modeBadgeEl.classList.add("view-only");
-    headerSubtitleEl.textContent = "開始された集結が着弾の早い順に表示されます。自分の行軍時間を登録してください。";
+    headerSubtitleEl.textContent = "味方集結の発射カウントダウンと、開始された相手集結が早い順に表示されます。";
     editShareActionsEl.style.display = "none";
     editToolbarEl.style.display = "none";
+    allyEditToolbarEl.style.display = "none";
   }
+
+  function applySectionVisibility() {
+    sectionTabBtns.forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.tab === currentTab);
+    });
+
+    if (currentTab === "ally") {
+      allySectionEl.style.display = "block";
+      enemySectionEl.style.display = "none";
+      viewAllEmptyStateEl.style.display = "none";
+      return;
+    }
+
+    if (currentTab === "enemy") {
+      allySectionEl.style.display = "none";
+      enemySectionEl.style.display = "block";
+      viewAllEmptyStateEl.style.display = "none";
+      return;
+    }
+
+    // "all" の場合
+    if (!isViewMode) {
+      allySectionEl.style.display = "block";
+      enemySectionEl.style.display = "block";
+      viewAllEmptyStateEl.style.display = "none";
+      return;
+    }
+
+    // 見るだけモードの "all"：片方だけ稼働中なら空のセクションを隠して見やすくする
+    const activeAllies = allyRallies.filter((r) => r.enabled).length;
+    const runningEnemies = cities.filter((c) => c.isRunning).length;
+
+    if (activeAllies === 0 && runningEnemies === 0) {
+      allySectionEl.style.display = "none";
+      enemySectionEl.style.display = "none";
+      viewAllEmptyStateEl.style.display = "block";
+    } else {
+      viewAllEmptyStateEl.style.display = "none";
+      allySectionEl.style.display = activeAllies > 0 ? "block" : "none";
+      enemySectionEl.style.display = runningEnemies > 0 ? "block" : "none";
+    }
+  }
+
+  sectionTabBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      currentTab = btn.dataset.tab || "all";
+      applySectionVisibility();
+    });
+  });
 
   // =========================================================
   // 4. 自分の行軍時間（行軍ごとに個別ペット設定・localStorage保存）
@@ -448,7 +532,7 @@
       const res = await fetch(`/api/room/${encodeURIComponent(roomId)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cities, updatedAt: now })
+        body: JSON.stringify({ cities, allyRallies, updatedAt: now })
       });
       if (!res.ok) throw new Error("Save failed");
       setSyncStatus(true);
@@ -474,6 +558,17 @@
     };
   }
 
+  function normalizeAllyObj(r) {
+    return {
+      id: r.id || ("a_" + Date.now().toString(36) + Math.random().toString(36).substring(2, 5)),
+      name: typeof r.name === "string" ? r.name : "味方集結",
+      hour: Math.min(23, Math.max(0, parseInt(r.hour, 10) || 0)),
+      min: Math.min(59, Math.max(0, parseInt(r.min, 10) || 0)),
+      sec: Math.min(59, Math.max(0, parseInt(r.sec, 10) || 0)),
+      enabled: typeof r.enabled === "boolean" ? r.enabled : true
+    };
+  }
+
   async function pullStateFromServer(isInitial = false) {
     if (isSyncing || isDragging) return;
     isSyncing = true;
@@ -486,26 +581,29 @@
       if (data.cities === null) {
         if (isInitial && !isViewMode) {
           cities = [makeCityObj("集結 A"), makeCityObj("集結 B")];
-          renderCities();
+          allyRallies = [];
+          renderAll();
           await pushStateToServer();
         } else if (isInitial && isViewMode) {
           cities = [];
-          renderCities();
+          allyRallies = [];
+          renderAll();
         }
       } else if (
         data.updatedAt > lastSyncedUpdatedAt &&
         Date.now() - lastLocalMutationAt > 600
       ) {
         const activeEl = document.activeElement;
-        const isEditingCard =
+        const isEditingSharedCard =
           !isViewMode &&
           (activeEl?.tagName === "INPUT" || activeEl?.tagName === "SELECT") &&
-          activeEl.closest(".city-card") !== null;
+          activeEl.closest(".city-card, .ally-card") !== null;
 
-        cities = data.cities.map(normalizeCityObj);
+        cities = (data.cities || []).map(normalizeCityObj);
+        allyRallies = (data.allyRallies || []).map(normalizeAllyObj);
         lastSyncedUpdatedAt = data.updatedAt;
-        if (!isEditingCard && !isDragging) {
-          renderCities();
+        if (!isEditingSharedCard && !isDragging) {
+          renderAll();
         }
       }
     } catch (err) {
@@ -526,7 +624,86 @@
   }
 
   // =========================================================
-  // 6. 都市データ操作・計算
+  // 6. 味方集結（ホワサバ時間・時間差カウント）データ操作・計算
+  // =========================================================
+  function getNextDefaultAllyTime() {
+    const staggerSec = Math.max(0, parseInt(allyStaggerSecEl?.value, 10) || 0);
+    if (allyRallies.length > 0) {
+      const last = allyRallies[allyRallies.length - 1];
+      return shiftTimeHMS(last.hour, last.min, last.sec, staggerSec);
+    }
+    // 1件目は現在のホワサバ時刻＋1分（10秒区切りに切り上げ）
+    const nowMs = getGameNowMs();
+    const targetSecTotal = Math.ceil((nowMs / 1000 + 60) / 10) * 10;
+    const d = new Date(targetSecTotal * 1000);
+    return {
+      hour: d.getUTCHours(),
+      min: d.getUTCMinutes(),
+      sec: d.getUTCSeconds()
+    };
+  }
+
+  function makeAllyObj() {
+    const t = getNextDefaultAllyTime();
+    return {
+      id: "a_" + Date.now().toString(36) + Math.random().toString(36).substring(2, 5),
+      name: `味方集結 ${allyRallies.length + 1}`,
+      hour: t.hour,
+      min: t.min,
+      sec: t.sec,
+      enabled: true
+    };
+  }
+
+  // ホワサバ時刻(UTC)に対する残り秒数を計算（23:59↔00:00の日付跨ぎ対応）
+  function calcAllyRemainingSec(rally, gameNowMs) {
+    const d = new Date(gameNowMs);
+    const todayTargetMs = Date.UTC(
+      d.getUTCFullYear(),
+      d.getUTCMonth(),
+      d.getUTCDate(),
+      rally.hour,
+      rally.min,
+      rally.sec,
+      0
+    );
+    let diffMs = todayTargetMs - gameNowMs;
+    if (diffMs < -DAY_MS / 2) diffMs += DAY_MS;
+    if (diffMs > DAY_MS / 2) diffMs -= DAY_MS;
+    return {
+      remainingSec: diffMs / 1000,
+      targetUtcMs: gameNowMs + diffMs
+    };
+  }
+
+  function addAllyRally() {
+    allyRallies.push(makeAllyObj());
+    renderAllyRallies();
+    applySectionVisibility();
+    pushStateToServer();
+  }
+
+  function deleteAllyRally(id) {
+    allyRallies = allyRallies.filter((r) => r.id !== id);
+    renderAllyRallies();
+    applySectionVisibility();
+    pushStateToServer();
+  }
+
+  function shiftAllAllyRallies(deltaSec) {
+    if (allyRallies.length === 0) return;
+    allyRallies.forEach((r) => {
+      const next = shiftTimeHMS(r.hour, r.min, r.sec, deltaSec);
+      r.hour = next.hour;
+      r.min = next.min;
+      r.sec = next.sec;
+    });
+    renderAllyRallies();
+    pushStateToServer();
+  }
+
+  // =========================================================
+  // 7. 相手都市データ操作・計算
   // =========================================================
   function formatTime(totalSeconds, showDecimal = true) {
     if (totalSeconds <= 0) return showDecimal ? "00:00.0" : "00:00";
@@ -537,6 +714,23 @@
       return `${minStr}:${secs.toFixed(1).padStart(4, "0")}`;
     }
     return `${minStr}:${String(Math.floor(secs)).padStart(2, "0")}`;
+  }
+
+  function formatCountdownLong(totalSeconds, showDecimal = true) {
+    if (totalSeconds <= 0) return showDecimal ? "00:00.0" : "00:00";
+    if (totalSeconds < 3600) {
+      return formatTime(totalSeconds, showDecimal);
+    }
+    const hrs = Math.floor(totalSeconds / 3600);
+    const rem = totalSeconds % 3600;
+    const mins = Math.floor(rem / 60);
+    const secs = rem % 60;
+    const hStr = String(hrs).padStart(2, "0");
+    const mStr = String(mins).padStart(2, "0");
+    if (showDecimal) {
+      return `${hStr}:${mStr}:${secs.toFixed(1).padStart(4, "0")}`;
+    }
+    return `${hStr}:${mStr}:${String(Math.floor(secs)).padStart(2, "0")}`;
   }
 
   function makeCityObj(name = "") {
@@ -592,12 +786,14 @@
   function addCity() {
     cities.push(makeCityObj());
     renderCities();
+    applySectionVisibility();
     pushStateToServer();
   }
 
   function deleteCity(id) {
     cities = cities.filter((c) => c.id !== id);
     renderCities();
+    applySectionVisibility();
     pushStateToServer();
   }
 
@@ -620,6 +816,7 @@
       city.isRunning = true;
     }
     renderCities();
+    applySectionVisibility();
     pushStateToServer();
   }
 
@@ -631,13 +828,14 @@
     city.pausedRemainingWaitSec = getConfiguredWaitSec(city);
     city.initialTotalWaitSec = city.pausedRemainingWaitSec;
     renderCities();
+    applySectionVisibility();
     pushStateToServer();
   }
 
   // =========================================================
-  // 7. 編集画面用：自由ドラッグ並び替え（ゴースト追従＋自動スクロール）
+  // 8. 編集画面用：共通の自由ドラッグ並び替え（味方・相手両対応）
   // =========================================================
-  function attachDragHandler(handle, card) {
+  function attachDragHandler(handle, card, listEl, cardSelector, onReordered) {
     handle.addEventListener("pointerdown", (e) => {
       if (e.button !== undefined && e.button !== 0) return;
       e.preventDefault();
@@ -651,8 +849,8 @@
       const offsetY = e.clientY - startRect.top;
 
       const ghost = card.cloneNode(true);
-      const origSelect = card.querySelector(".city-pet-level");
-      const ghostSelect = ghost.querySelector(".city-pet-level");
+      const origSelect = card.querySelector("select");
+      const ghostSelect = ghost.querySelector("select");
       if (origSelect && ghostSelect) ghostSelect.value = origSelect.value;
 
       ghost.classList.remove("is-drag-placeholder");
@@ -669,7 +867,7 @@
       let scrollRafId = null;
 
       const reorderPlaceholder = (x, y) => {
-        const allCards = Array.from(cityListEl.querySelectorAll(".city-card"));
+        const allCards = Array.from(listEl.querySelectorAll(cardSelector));
         if (allCards.length <= 1) return;
 
         let targetCard = null;
@@ -754,12 +952,10 @@
         document.body.classList.remove("is-dragging-any");
         isDragging = false;
 
-        const orderedIds = Array.from(cityListEl.querySelectorAll(".city-card")).map(
+        const orderedIds = Array.from(listEl.querySelectorAll(cardSelector)).map(
           (el) => el.dataset.id
         );
-        const cityMap = new Map(cities.map((c) => [c.id, c]));
-        cities = orderedIds.map((id) => cityMap.get(id)).filter(Boolean);
-
+        onReordered(orderedIds);
         updateDisplay();
         pushStateToServer();
       };
@@ -772,8 +968,178 @@
   }
 
   // =========================================================
-  // 8. 画面描画・リアルタイム更新
+  // 9. 画面描画・リアルタイム更新
   // =========================================================
+  function renderAllyRallies() {
+    allyListEl.innerHTML = "";
+
+    const targetAllies = isViewMode
+      ? allyRallies.filter((r) => r.enabled)
+      : allyRallies;
+
+    if (targetAllies.length === 0) {
+      allyListEl.innerHTML = isViewMode
+        ? `<div class="empty-state">現在セットされている味方集結はありません。<br />指揮官が発射時刻を登録すると自動で表示されます。</div>`
+        : `<div class="empty-state">「＋ 味方集結を追加」から、ホワサバ時間（UTC）基準で集結を出す時刻を登録できます。</div>`;
+      return;
+    }
+
+    targetAllies.forEach((rally) => {
+      const card = document.createElement("div");
+      card.className = "ally-card";
+      card.dataset.id = rally.id;
+
+      const { utcStr, jstStr } = formatHmsUtcAndJst(rally.hour, rally.min, rally.sec);
+
+      if (isViewMode) {
+        // 【見るだけページ用】味方集結カード
+        card.innerHTML = `
+          <div class="card-top">
+            <span class="city-title-view">${escapeHtml(rally.name)}</span>
+            <span class="status-badge" data-role="ally-status">待機中</span>
+          </div>
+          <div class="result-panel ally-result-panel">
+            <div class="arrival-row">
+              <span class="arrival-label">集結を出すまで</span>
+              <span class="ally-countdown" data-role="ally-countdown">--:--.-</span>
+            </div>
+            <div class="arrival-clock-row">
+              <span>発射予定時刻</span>
+              <span class="arrival-clock-values" data-role="ally-clock">
+                <span class="utc-time-text">UTC ${utcStr}</span>
+                <span>/</span>
+                <span class="jst-time-text">JST ${jstStr}</span>
+              </span>
+            </div>
+          </div>
+        `;
+      } else {
+        // 【編集ページ用】味方集結カード
+        card.innerHTML = `
+          <div class="card-top">
+            <span class="drag-handle" title="ドラッグして並び替え">☰</span>
+            <input type="text" class="city-name-input ally-name-input" value="${escapeHtml(rally.name)}" placeholder="1番手・集結主名など" />
+            <button type="button" class="btn btn-danger btn-sm ally-delete-btn">削除</button>
+          </div>
+
+          <div class="input-group">
+            <div class="input-label"><span>集結を出すホワサバ時間 (UTC)</span></div>
+            <div class="time-inputs ally-hms-inputs">
+              <label><input type="number" class="ally-hour" min="0" max="23" value="${rally.hour}" /> 時</label>
+              <label><input type="number" class="ally-min" min="0" max="59" value="${rally.min}" /> 分</label>
+              <label><input type="number" class="ally-sec" min="0" max="59" value="${rally.sec}" /> 秒</label>
+            </div>
+            <div class="ally-quick-row">
+              <button type="button" class="btn btn-ghost btn-xs ally-nudge-btn" data-delta="-1">-1秒</button>
+              <button type="button" class="btn btn-ghost btn-xs ally-nudge-btn" data-delta="1">+1秒</button>
+              <button type="button" class="btn btn-ghost btn-xs ally-nudge-btn" data-delta="10">+10秒</button>
+              <button type="button" class="btn btn-ghost btn-xs ally-now-plus-btn">現在+1分</button>
+            </div>
+          </div>
+
+          <div class="result-panel ally-result-panel">
+            <span class="status-badge" data-role="ally-status">待機中</span>
+            <div class="arrival-row">
+              <span class="arrival-label">集結を出すまで</span>
+              <span class="ally-countdown" data-role="ally-countdown">--:--.-</span>
+            </div>
+            <div class="arrival-clock-row">
+              <span>発射予定時刻</span>
+              <span class="arrival-clock-values" data-role="ally-clock">
+                <span class="utc-time-text">UTC ${utcStr}</span>
+                <span>/</span>
+                <span class="jst-time-text">JST ${jstStr}</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="card-actions">
+            <button type="button" class="btn ${rally.enabled ? "btn-ally" : "btn-secondary"} ally-toggle-btn">
+              ${rally.enabled ? "👁 共有画面に表示中 (ON)" : "🙈 共有画面から非表示 (OFF)"}
+            </button>
+          </div>
+        `;
+
+        const dragHandle = card.querySelector(".drag-handle");
+        attachDragHandler(dragHandle, card, allyListEl, ".ally-card", (orderedIds) => {
+          const map = new Map(allyRallies.map((r) => [r.id, r]));
+          allyRallies = orderedIds.map((id) => map.get(id)).filter(Boolean);
+        });
+
+        const nameInput = card.querySelector(".ally-name-input");
+        const hourInput = card.querySelector(".ally-hour");
+        const minInput = card.querySelector(".ally-min");
+        const secInput = card.querySelector(".ally-sec");
+        const clockValuesEl = card.querySelector('[data-role="ally-clock"]');
+
+        const refreshCardClockLabel = () => {
+          const formatted = formatHmsUtcAndJst(rally.hour, rally.min, rally.sec);
+          clockValuesEl.innerHTML = `<span class="utc-time-text">UTC ${formatted.utcStr}</span><span>/</span><span class="jst-time-text">JST ${formatted.jstStr}</span>`;
+        };
+
+        nameInput.addEventListener("input", () => {
+          rally.name = nameInput.value;
+          schedulePushState();
+        });
+
+        const syncHms = () => {
+          rally.hour = Math.min(23, Math.max(0, parseInt(hourInput.value, 10) || 0));
+          rally.min = Math.min(59, Math.max(0, parseInt(minInput.value, 10) || 0));
+          rally.sec = Math.min(59, Math.max(0, parseInt(secInput.value, 10) || 0));
+          refreshCardClockLabel();
+          updateDisplay();
+          schedulePushState();
+        };
+        hourInput.addEventListener("input", syncHms);
+        minInput.addEventListener("input", syncHms);
+        secInput.addEventListener("input", syncHms);
+
+        card.querySelectorAll(".ally-nudge-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const delta = parseInt(btn.dataset.delta, 10) || 0;
+            const next = shiftTimeHMS(rally.hour, rally.min, rally.sec, delta);
+            rally.hour = next.hour;
+            rally.min = next.min;
+            rally.sec = next.sec;
+            hourInput.value = rally.hour;
+            minInput.value = rally.min;
+            secInput.value = rally.sec;
+            refreshCardClockLabel();
+            updateDisplay();
+            pushStateToServer();
+          });
+        });
+
+        card.querySelector(".ally-now-plus-btn").addEventListener("click", () => {
+          const targetSecTotal = Math.ceil((getGameNowMs() / 1000 + 60) / 10) * 10;
+          const d = new Date(targetSecTotal * 1000);
+          rally.hour = d.getUTCHours();
+          rally.min = d.getUTCMinutes();
+          rally.sec = d.getUTCSeconds();
+          hourInput.value = rally.hour;
+          minInput.value = rally.min;
+          secInput.value = rally.sec;
+          refreshCardClockLabel();
+          updateDisplay();
+          pushStateToServer();
+        });
+
+        card.querySelector(".ally-toggle-btn").addEventListener("click", () => {
+          rally.enabled = !rally.enabled;
+          renderAllyRallies();
+          applySectionVisibility();
+          pushStateToServer();
+        });
+
+        card.querySelector(".ally-delete-btn").addEventListener("click", () => {
+          deleteAllyRally(rally.id);
+        });
+      }
+
+      allyListEl.appendChild(card);
+    });
+  }
+
   function updateCityPetRowUI(card, city) {
     const toggleBtn = card.querySelector(".city-pet-toggle");
     const pill = card.querySelector(".city-effective-pill");
@@ -803,7 +1169,7 @@
     if (isViewMode && targetCities.length === 0) {
       cityListEl.innerHTML = `
         <div class="empty-state">
-          現在カウントダウン中の集結はありません。<br />
+          現在カウントダウン中の相手集結はありません。<br />
           指揮官がカウントを開始すると自動で表示されます。
         </div>
       `;
@@ -816,7 +1182,6 @@
       card.dataset.id = city.id;
 
       if (isViewMode) {
-        // 【見るだけページ用】
         const petBadgeHtml = city.petEnabled
           ? `<span class="pet-badge-mini">🐾 ペットLv.${city.petLevel}</span>`
           : "";
@@ -843,7 +1208,6 @@
           </div>
         `;
       } else {
-        // 【編集ページ用】
         card.innerHTML = `
           <div class="card-top">
             <span class="drag-handle" title="ドラッグして並び替え">☰</span>
@@ -902,7 +1266,10 @@
         updateCityPetRowUI(card, city);
 
         const dragHandle = card.querySelector(".drag-handle");
-        attachDragHandler(dragHandle, card);
+        attachDragHandler(dragHandle, card, cityListEl, ".city-card", (orderedIds) => {
+          const map = new Map(cities.map((c) => [c.id, c]));
+          cities = orderedIds.map((id) => map.get(id)).filter(Boolean);
+        });
 
         const nameInput = card.querySelector(".city-name-input");
         nameInput.addEventListener("input", (e) => {
@@ -957,7 +1324,12 @@
 
       cityListEl.appendChild(card);
     });
+  }
 
+  function renderAll() {
+    renderAllyRallies();
+    renderCities();
+    applySectionVisibility();
     updateDisplay();
   }
 
@@ -1035,6 +1407,87 @@
     });
   }
 
+  function updateAllyDisplay(gameNowMs) {
+    const targetAllies = isViewMode
+      ? allyRallies.filter((r) => r.enabled)
+      : allyRallies;
+
+    const computedAllies = targetAllies.map((rally) => ({
+      rally,
+      ...calcAllyRemainingSec(rally, gameNowMs)
+    }));
+
+    // 【見るだけモード】集結開始時刻が早い順に自動並び替え（3秒以上経過した開始済みは末尾へ）
+    if (isViewMode && computedAllies.length > 1) {
+      computedAllies.sort((a, b) => {
+        const aDone = a.remainingSec <= -3;
+        const bDone = b.remainingSec <= -3;
+        if (aDone !== bDone) return aDone ? 1 : -1;
+        if (aDone && bDone) return b.remainingSec - a.remainingSec;
+        return a.remainingSec - b.remainingSec;
+      });
+
+      const currentDomIds = Array.from(allyListEl.querySelectorAll(".ally-card")).map(
+        (el) => el.dataset.id
+      );
+      const desiredIds = computedAllies.map((item) => item.rally.id);
+      const orderChanged =
+        currentDomIds.length === desiredIds.length &&
+        desiredIds.some((id, idx) => currentDomIds[idx] !== id);
+
+      if (orderChanged) {
+        desiredIds.forEach((id) => {
+          const cardEl = allyListEl.querySelector(`.ally-card[data-id="${id}"]`);
+          if (cardEl) allyListEl.appendChild(cardEl);
+        });
+      }
+    }
+
+    computedAllies.forEach(({ rally, remainingSec }) => {
+      const card = allyListEl.querySelector(`.ally-card[data-id="${rally.id}"]`);
+      if (!card) return;
+
+      const statusEl = card.querySelector('[data-role="ally-status"]');
+      const countdownEl = card.querySelector('[data-role="ally-countdown"]');
+
+      card.classList.remove("is-ally-disabled", "is-ally-soon", "is-ally-now", "is-ally-done");
+      statusEl.className = "status-badge";
+      countdownEl.className = "ally-countdown";
+
+      if (!rally.enabled) {
+        card.classList.add("is-ally-disabled");
+        statusEl.textContent = "非表示 (OFF)";
+        countdownEl.textContent =
+          remainingSec > 0 ? formatCountdownLong(remainingSec, true) : "時刻経過";
+        return;
+      }
+
+      if (remainingSec > 5) {
+        statusEl.textContent = "🚩 集結待機中";
+        statusEl.classList.add("status-ally-wait");
+        countdownEl.textContent = formatCountdownLong(remainingSec, true);
+      } else if (remainingSec > 0) {
+        card.classList.add("is-ally-soon");
+        statusEl.textContent = "⚡ まもなく集結！";
+        statusEl.classList.add("status-ally-soon");
+        countdownEl.classList.add("is-soon");
+        countdownEl.textContent = formatCountdownLong(remainingSec, true);
+      } else if (remainingSec > -3) {
+        card.classList.add("is-ally-now");
+        statusEl.textContent = "🔥 集結発射！";
+        statusEl.classList.add("status-ally-now");
+        countdownEl.classList.add("is-now");
+        countdownEl.textContent = "🔥 今すぐ集結！";
+      } else {
+        card.classList.add("is-ally-done");
+        statusEl.textContent = "✅ 集結開始済み";
+        statusEl.classList.add("status-ally-done");
+        countdownEl.classList.add("is-done");
+        countdownEl.textContent = `${formatCountdownLong(Math.abs(remainingSec), false)} 経過`;
+      }
+    });
+  }
+
   function updateDisplay() {
     const gameNowMs = getGameNowMs();
     const timerEpochNow = getTimerEpochMs();
@@ -1042,6 +1495,10 @@
     gameClockDisplayEl.textContent = formatUtcClock(gameNowMs, true);
     jstClockDisplayEl.textContent = formatJstClock(gameNowMs, true);
 
+    // 味方集結カウントダウン更新
+    updateAllyDisplay(gameNowMs);
+
+    // 相手集結・差し込み更新
     const activeMarches = getActiveMyMarches();
     const targetCities = isViewMode
       ? cities.filter((c) => c.isRunning)
@@ -1052,7 +1509,6 @@
       ...calcCityTimes(city, timerEpochNow)
     }));
 
-    // 【見るだけモード】着弾時間が早い順に自動並び替え（着弾完了は末尾へ）
     if (isViewMode && computed.length > 1) {
       computed.sort((a, b) => {
         const aArrived = a.arrivalRemainingSec <= 0;
@@ -1157,6 +1613,10 @@
 
   // イベント登録（編集モード用）
   if (!isViewMode) {
+    addAllyBtn.addEventListener("click", addAllyRally);
+    shiftAllAlly10sBtn.addEventListener("click", () => shiftAllAllyRallies(10));
+    shiftAllAlly1mBtn.addEventListener("click", () => shiftAllAllyRallies(60));
+
     addCityBtn.addEventListener("click", addCity);
 
     startAllBtn.addEventListener("click", () => {
@@ -1171,7 +1631,7 @@
           city.isRunning = true;
         }
       });
-      renderCities();
+      renderAll();
       pushStateToServer();
     });
 
@@ -1182,7 +1642,7 @@
         city.pausedRemainingWaitSec = getConfiguredWaitSec(city);
         city.initialTotalWaitSec = city.pausedRemainingWaitSec;
       });
-      renderCities();
+      renderAll();
       pushStateToServer();
     });
 
