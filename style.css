@@ -202,7 +202,7 @@ body.is-dragging-any * {
   display: block;
   width: 100%;
   max-width: 440px;
-  aspect-ratio: 720 / 272;
+  aspect-ratio: 720 / 448;
   background-color: #0b132b;
 }
 
