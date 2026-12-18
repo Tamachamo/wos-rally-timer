@@ -20,6 +20,12 @@
   const gameClockDisplayEl = document.getElementById("gameClockDisplay");
   const jstClockDisplayEl = document.getElementById("jstClockDisplay");
   const clockOffsetBadgeEl = document.getElementById("clockOffsetBadge");
+  const togglePipBtn = document.getElementById("togglePipBtn");
+  const pipHintBarEl = document.getElementById("pipHintBar");
+  const pipStatusTextEl = document.getElementById("pipStatusText");
+  const pipCanvasEl = document.getElementById("pipCanvas");
+  const pipVideoEl = document.getElementById("pipVideo");
+
   const toggleClockSyncBtn = document.getElementById("toggleClockSyncBtn");
   const clockSyncPanelEl = document.getElementById("clockSyncPanel");
   const syncHourEl = document.getElementById("syncHour");
@@ -72,6 +78,12 @@
   let isSyncing = false;
   let isDragging = false;
   let debounceTimer = null;
+
+  // PiP（小窓）状態変数
+  let isPipActive = false;
+  let pipStream = null;
+  let pipWorker = null;
+  let pipFallbackTimerId = null;
 
   // =========================================================
   // 1. ホワサバ内時間（UTC）＆日本時間（JST）同期・変換機能
@@ -298,7 +310,6 @@
       return;
     }
 
-    // "all" の場合
     if (!isViewMode) {
       allySectionEl.style.display = "block";
       enemySectionEl.style.display = "block";
@@ -306,7 +317,6 @@
       return;
     }
 
-    // 見るだけモードの "all"：片方だけ稼働中なら空のセクションを隠して見やすくする
     const activeAllies = allyRallies.filter((r) => r.enabled).length;
     const runningEnemies = cities.filter((c) => c.isRunning).length;
 
@@ -632,7 +642,6 @@
       const last = allyRallies[allyRallies.length - 1];
       return shiftTimeHMS(last.hour, last.min, last.sec, staggerSec);
     }
-    // 1件目は現在のホワサバ時刻＋1分（10秒区切りに切り上げ）
     const nowMs = getGameNowMs();
     const targetSecTotal = Math.ceil((nowMs / 1000 + 60) / 10) * 10;
     const d = new Date(targetSecTotal * 1000);
@@ -655,7 +664,6 @@
     };
   }
 
-  // ホワサバ時刻(UTC)に対する残り秒数を計算（23:59↔00:00の日付跨ぎ対応）
   function calcAllyRemainingSec(rally, gameNowMs) {
     const d = new Date(gameNowMs);
     const todayTargetMs = Date.UTC(
@@ -968,7 +976,477 @@
   }
 
   // =========================================================
-  // 9. 画面描画・リアルタイム更新
+  // 9. 小窓（Picture-in-Picture）描画・最適差し込み選定エンジン
+  // =========================================================
+  function isPipSupported() {
+    if (!pipCanvasEl || !pipVideoEl || typeof pipCanvasEl.captureStream !== "function") {
+      return false;
+    }
+    const hasStandard =
+      document.pictureInPictureEnabled && typeof pipVideoEl.requestPictureInPicture === "function";
+    const hasWebkit =
+      typeof pipVideoEl.webkitSupportsPresentationMode === "function" &&
+      pipVideoEl.webkitSupportsPresentationMode("picture-in-picture");
+    return Boolean(hasStandard || hasWebkit);
+  }
+
+  function updatePipButtonUI(errorMessage = "") {
+    if (errorMessage) {
+      pipHintBarEl.style.display = "block";
+      pipHintBarEl.classList.add("is-error");
+      pipStatusTextEl.textContent = `⚠️ ${errorMessage}`;
+    } else if (isPipActive) {
+      togglePipBtn.classList.add("is-active");
+      togglePipBtn.textContent = "✕ 小窓を閉じる";
+      pipHintBarEl.style.display = "block";
+      pipHintBarEl.classList.remove("is-error");
+      pipStatusTextEl.textContent =
+        "🪟 小窓を表示中です。そのままホワサバを開くと画面上部にタイマーが残ります（ドラッグで位置・サイズ調整可）。";
+    } else {
+      togglePipBtn.classList.remove("is-active");
+      togglePipBtn.textContent = "🪟 小窓で起動";
+      pipHintBarEl.style.display = "none";
+      pipHintBarEl.classList.remove("is-error");
+    }
+  }
+
+  // 最適な差し込み候補（または待機中の味方集結）を自動選定
+  function pickOptimalPipState(gameNowMs, timerEpochNow) {
+    const activeMarches = getActiveMyMarches();
+    const runningCities = cities
+      .filter((c) => c.isRunning)
+      .map((city) => ({
+        city,
+        ...calcCityTimes(city, timerEpochNow)
+      }))
+      .filter((item) => item.arrivalRemainingSec > 0);
+
+    // 1. 相手集結 × 自分の行軍から「最適な差し込み」を選定
+    if (runningCities.length > 0 && activeMarches.length > 0) {
+      const pairs = [];
+      runningCities.forEach(({ city, arrivalRemainingSec }) => {
+        activeMarches.forEach((march) => {
+          pairs.push({
+            city,
+            march,
+            arrivalRemainingSec,
+            launchDiff: arrivalRemainingSec - march.effectiveSec
+          });
+        });
+      });
+
+      // 発射可能な候補（3秒遅れ〜未来の発射）を最も近い順にソート
+      const upcoming = pairs
+        .filter((p) => p.launchDiff > -3)
+        .sort((a, b) => a.launchDiff - b.launchDiff);
+
+      if (upcoming.length > 0) {
+        return {
+          mode: "launch",
+          primary: upcoming[0],
+          secondary: upcoming[1] || null
+        };
+      }
+
+      // すべてタイミング経過済みの場合は、遅れが最小のものを表示
+      pairs.sort((a, b) => b.launchDiff - a.launchDiff);
+      return {
+        mode: "launch-late",
+        primary: pairs[0],
+        secondary: null
+      };
+    }
+
+    // 2. 相手集結は稼働中だが自分の行軍が未入力の場合 → 一番早い着弾を表示
+    if (runningCities.length > 0) {
+      runningCities.sort((a, b) => a.arrivalRemainingSec - b.arrivalRemainingSec);
+      return {
+        mode: "enemy-only",
+        primary: runningCities[0],
+        secondary: runningCities[1] || null
+      };
+    }
+
+    // 3. 相手集結がなければ、有効な味方集結（時間差出し）の次の発射を表示
+    const activeAllies = allyRallies
+      .filter((r) => r.enabled)
+      .map((rally) => ({
+        rally,
+        ...calcAllyRemainingSec(rally, gameNowMs)
+      }))
+      .filter((item) => item.remainingSec > -3)
+      .sort((a, b) => a.remainingSec - b.remainingSec);
+
+    if (activeAllies.length > 0) {
+      return {
+        mode: "ally",
+        primary: activeAllies[0],
+        secondary: activeAllies[1] || null
+      };
+    }
+
+    return { mode: "idle" };
+  }
+
+  function truncateCanvasText(ctx, text, maxWidth) {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let s = text;
+    while (s.length > 1 && ctx.measureText(s + "…").width > maxWidth) {
+      s = s.slice(0, -1);
+    }
+    return s + "…";
+  }
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function drawPipFrame() {
+    if (!pipCanvasEl) return;
+    const ctx = pipCanvasEl.getContext("2d");
+    if (!ctx) return;
+
+    const W = pipCanvasEl.width;
+    const H = pipCanvasEl.height;
+    const gameNowMs = getGameNowMs();
+    const timerEpochNow = getTimerEpochMs();
+    const state = pickOptimalPipState(gameNowMs, timerEpochNow);
+
+    // 緊急度（色テーマ）判定
+    let theme = "normal"; // normal | soon | now | ally | idle
+    if (state.mode === "launch") {
+      if (state.primary.launchDiff <= 0) theme = "now";
+      else if (state.primary.launchDiff <= 5) theme = "soon";
+    } else if (state.mode === "ally") {
+      if (state.primary.remainingSec <= 0) theme = "now";
+      else if (state.primary.remainingSec <= 5) theme = "soon";
+      else theme = "ally";
+    } else if (state.mode === "idle") {
+      theme = "idle";
+    }
+
+    const blinkOn = Math.floor(Date.now() / 350) % 2 === 0;
+
+    // 背景
+    let bgColor = "#0b132b";
+    let borderColor = "#38bdf8";
+    if (theme === "now") {
+      bgColor = blinkOn ? "#991b1b" : "#dc2626";
+      borderColor = "#fef08a";
+    } else if (theme === "soon") {
+      bgColor = "#451a03";
+      borderColor = "#f59e0b";
+    } else if (theme === "ally") {
+      bgColor = "#062c22";
+      borderColor = "#10b981";
+    } else if (theme === "idle") {
+      bgColor = "#0f172a";
+      borderColor = "#475569";
+    }
+
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, W, H);
+
+    // 外枠
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, W - 8, H - 8);
+
+    const fontSans = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif';
+    const fontMono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+
+    // 上部ヘッダー帯
+    ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
+    ctx.fillRect(8, 8, W - 16, 46);
+
+    // 左上バッジ
+    let topTag = "🎯 最適差し込み";
+    let topTagBg = "#0284c7";
+    if (theme === "now") {
+      topTag = state.mode === "ally" ? "🔥 今すぐ集結！" : "🔥 今すぐ発射！";
+      topTagBg = "#ef4444";
+    } else if (theme === "soon") {
+      topTag = state.mode === "ally" ? "⚡ まもなく集結" : "⚡ まもなく発射";
+      topTagBg = "#d97706";
+    } else if (state.mode === "launch-late") {
+      topTag = "⏱ 発射タイミング経過";
+      topTagBg = "#64748b";
+    } else if (state.mode === "enemy-only") {
+      topTag = "⚔️ 相手集結 着弾まで";
+      topTagBg = "#0369a1";
+    } else if (state.mode === "ally") {
+      topTag = "🚩 味方集結 発射まで";
+      topTagBg = "#059669";
+    } else if (state.mode === "idle") {
+      topTag = "❄️ ホワサバ タイマー";
+      topTagBg = "#334155";
+    }
+
+    drawRoundedRect(ctx, 18, 15, 224, 32, 8);
+    ctx.fillStyle = topTagBg;
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `bold 19px ${fontSans}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(topTag, 30, 31);
+
+    // 右上：ホワサバ時間（JST / UTC）
+    const jstNow = formatJstClock(gameNowMs, false);
+    const utcNow = formatUtcClock(gameNowMs, false);
+    ctx.textAlign = "right";
+    ctx.font = `bold 19px ${fontMono}`;
+    ctx.fillStyle = "#fde047";
+    ctx.fillText(`JST ${jstNow}`, W - 168, 31);
+    ctx.fillStyle = "#93c5fd";
+    ctx.fillText(`UTC ${utcNow}`, W - 20, 31);
+
+    // メインエリア描画
+    if (state.mode === "launch" || state.mode === "launch-late") {
+      const { city, march, arrivalRemainingSec, launchDiff } = state.primary;
+      const petTag = march.petApplied ? ` 🐾Lv.${march.petLevel}` : "";
+      const titleText = `${city.name}  ◀  ${march.name}${petTag}`;
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = `bold 27px ${fontSans}`;
+      ctx.fillText(truncateCanvasText(ctx, titleText, W - 40), 22, 82);
+
+      // メインの特大カウントダウン
+      ctx.textAlign = "center";
+      if (launchDiff <= 0 && launchDiff > -3) {
+        ctx.fillStyle = "#fef08a";
+        ctx.font = `900 76px ${fontSans}`;
+        ctx.fillText("🔥 今すぐ発射！", W / 2, 154);
+      } else if (launchDiff <= -3) {
+        ctx.fillStyle = "#fca5a5";
+        ctx.font = `800 58px ${fontMono}`;
+        ctx.fillText(`${Math.abs(launchDiff).toFixed(1)}秒遅れ`, W / 2, 154);
+      } else {
+        ctx.fillStyle = theme === "soon" ? "#fde047" : "#38bdf8";
+        ctx.font = `900 94px ${fontMono}`;
+        ctx.fillText(formatCountdownLong(launchDiff, true), W / 2, 156);
+      }
+
+      // 下部バー（着弾残り＆次候補）
+      ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+      ctx.fillRect(8, H - 56, W - 16, 48);
+
+      const launchTargetMs = gameNowMs + launchDiff * 1000;
+      const leftFooter = `着弾 ${formatTime(arrivalRemainingSec, false)}  |  発射 JST ${formatJstClock(launchTargetMs, false)}`;
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = `bold 19px ${fontMono}`;
+      ctx.fillText(leftFooter, 20, H - 32);
+
+      if (state.secondary) {
+        const s = state.secondary;
+        const secStr =
+          s.launchDiff > 0 ? formatTime(s.launchDiff, false) : "今すぐ";
+        const rightFooter = `次: ${s.city.name}/${s.march.name} ${secStr}`;
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#93c5fd";
+        ctx.font = `bold 18px ${fontSans}`;
+        ctx.fillText(truncateCanvasText(ctx, rightFooter, 290), W - 20, H - 32);
+      }
+    } else if (state.mode === "enemy-only") {
+      const { city, arrivalRemainingSec } = state.primary;
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = `bold 27px ${fontSans}`;
+      ctx.fillText(truncateCanvasText(ctx, `${city.name}（着弾カウント）`, W - 40), 22, 82);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = `900 94px ${fontMono}`;
+      ctx.fillText(formatCountdownLong(arrivalRemainingSec, true), W / 2, 156);
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+      ctx.fillRect(8, H - 56, W - 16, 48);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = `bold 19px ${fontSans}`;
+      ctx.fillText("自分の行軍時間を入力すると「発射まで」を自動計算します", W / 2, H - 32);
+    } else if (state.mode === "ally") {
+      const { rally, remainingSec } = state.primary;
+      const { utcStr, jstStr } = formatHmsUtcAndJst(rally.hour, rally.min, rally.sec);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = `bold 27px ${fontSans}`;
+      ctx.fillText(truncateCanvasText(ctx, rally.name, W - 40), 22, 82);
+
+      ctx.textAlign = "center";
+      if (remainingSec <= 0) {
+        ctx.fillStyle = "#fef08a";
+        ctx.font = `900 76px ${fontSans}`;
+        ctx.fillText("🔥 今すぐ集結！", W / 2, 154);
+      } else {
+        ctx.fillStyle = theme === "soon" ? "#fde047" : "#6ee7b7";
+        ctx.font = `900 94px ${fontMono}`;
+        ctx.fillText(formatCountdownLong(remainingSec, true), W / 2, 156);
+      }
+
+      ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+      ctx.fillRect(8, H - 56, W - 16, 48);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = `bold 19px ${fontMono}`;
+      ctx.fillText(`予定 JST ${jstStr} / UTC ${utcStr}`, 20, H - 32);
+
+      if (state.secondary) {
+        const s = state.secondary;
+        const rightFooter = `次: ${s.rally.name} ${formatCountdownLong(Math.max(0, s.remainingSec), false)}`;
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#6ee7b7";
+        ctx.font = `bold 18px ${fontSans}`;
+        ctx.fillText(truncateCanvasText(ctx, rightFooter, 270), W - 20, H - 32);
+      }
+    } else {
+      // 待機中
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = `bold 34px ${fontSans}`;
+      ctx.fillText("カウント開始待機中", W / 2, 128);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = `bold 21px ${fontSans}`;
+      ctx.fillText("集結カウントが始まると最適な発射タイマーを自動表示します", W / 2, 182);
+    }
+  }
+
+  // バックグラウンド時でもPiPの更新が止まりにくいようWeb Workerで刻む
+  function startPipBackgroundLoop() {
+    stopPipBackgroundLoop();
+    let lastPullTick = Date.now();
+
+    const onTick = () => {
+      if (!isPipActive) return;
+      drawPipFrame();
+      // 裏画面でメインのsetIntervalが間引かれても1.5秒ごとにサーバー同期を維持
+      const now = Date.now();
+      if (now - lastPullTick >= 1500) {
+        lastPullTick = now;
+        pullStateFromServer(false);
+      }
+    };
+
+    try {
+      const workerCode = "setInterval(function(){ postMessage(1); }, 100);";
+      const blob = new Blob([workerCode], { type: "application/javascript" });
+      const blobUrl = URL.createObjectURL(blob);
+      pipWorker = new Worker(blobUrl);
+      URL.revokeObjectURL(blobUrl);
+      pipWorker.onmessage = onTick;
+    } catch (_) {
+      pipFallbackTimerId = setInterval(onTick, 100);
+    }
+  }
+
+  function stopPipBackgroundLoop() {
+    if (pipWorker) {
+      pipWorker.terminate();
+      pipWorker = null;
+    }
+    if (pipFallbackTimerId !== null) {
+      clearInterval(pipFallbackTimerId);
+      pipFallbackTimerId = null;
+    }
+  }
+
+  function onPipClosed() {
+    isPipActive = false;
+    stopPipBackgroundLoop();
+    updatePipButtonUI();
+  }
+
+  async function closePipWindow() {
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (
+        typeof pipVideoEl.webkitSetPresentationMode === "function" &&
+        pipVideoEl.webkitPresentationMode === "picture-in-picture"
+      ) {
+        pipVideoEl.webkitSetPresentationMode("inline");
+      }
+    } catch (_) {}
+    onPipClosed();
+  }
+
+  async function openPipWindow() {
+    if (!isPipSupported()) {
+      updatePipButtonUI(
+        "お使いのブラウザは小窓（PiP）に対応していません。iPhoneはSafari、Android/PCはChromeでお試しください。"
+      );
+      return;
+    }
+
+    try {
+      // 1フレーム目を確実に描いてからストリーム化
+      drawPipFrame();
+      if (!pipStream) {
+        pipStream = pipCanvasEl.captureStream(15);
+        pipVideoEl.srcObject = pipStream;
+      }
+
+      await pipVideoEl.play();
+
+      if (typeof pipVideoEl.requestPictureInPicture === "function") {
+        await pipVideoEl.requestPictureInPicture();
+      } else if (typeof pipVideoEl.webkitSetPresentationMode === "function") {
+        pipVideoEl.webkitSetPresentationMode("picture-in-picture");
+      }
+
+      isPipActive = true;
+      startPipBackgroundLoop();
+      updatePipButtonUI();
+    } catch (err) {
+      isPipActive = false;
+      stopPipBackgroundLoop();
+      updatePipButtonUI(
+        "小窓を起動できませんでした（もう一度ボタンを押すか、端末のピクチャ・イン・ピクチャ設定をご確認ください）。"
+      );
+    }
+  }
+
+  if (pipVideoEl) {
+    pipVideoEl.addEventListener("leavepictureinpicture", onPipClosed);
+    pipVideoEl.addEventListener("webkitpresentationmodechanged", () => {
+      if (pipVideoEl.webkitPresentationMode !== "picture-in-picture" && isPipActive) {
+        onPipClosed();
+      }
+    });
+    // 小窓側で誤って一時停止された場合もすぐ再開してタイマーを止めない
+    pipVideoEl.addEventListener("pause", () => {
+      if (isPipActive) {
+        pipVideoEl.play().catch(() => {});
+      }
+    });
+  }
+
+  if (togglePipBtn) {
+    togglePipBtn.addEventListener("click", () => {
+      if (isPipActive) {
+        closePipWindow();
+      } else {
+        openPipWindow();
+      }
+    });
+  }
+
+  // =========================================================
+  // 10. 画面描画・リアルタイム更新
   // =========================================================
   function renderAllyRallies() {
     allyListEl.innerHTML = "";
@@ -992,7 +1470,6 @@
       const { utcStr, jstStr } = formatHmsUtcAndJst(rally.hour, rally.min, rally.sec);
 
       if (isViewMode) {
-        // 【見るだけページ用】味方集結カード
         card.innerHTML = `
           <div class="card-top">
             <span class="city-title-view">${escapeHtml(rally.name)}</span>
@@ -1014,7 +1491,6 @@
           </div>
         `;
       } else {
-        // 【編集ページ用】味方集結カード
         card.innerHTML = `
           <div class="card-top">
             <span class="drag-handle" title="ドラッグして並び替え">☰</span>
@@ -1417,7 +1893,6 @@
       ...calcAllyRemainingSec(rally, gameNowMs)
     }));
 
-    // 【見るだけモード】集結開始時刻が早い順に自動並び替え（3秒以上経過した開始済みは末尾へ）
     if (isViewMode && computedAllies.length > 1) {
       computedAllies.sort((a, b) => {
         const aDone = a.remainingSec <= -3;
@@ -1495,10 +1970,8 @@
     gameClockDisplayEl.textContent = formatUtcClock(gameNowMs, true);
     jstClockDisplayEl.textContent = formatJstClock(gameNowMs, true);
 
-    // 味方集結カウントダウン更新
     updateAllyDisplay(gameNowMs);
 
-    // 相手集結・差し込み更新
     const activeMarches = getActiveMyMarches();
     const targetCities = isViewMode
       ? cities.filter((c) => c.isRunning)
@@ -1592,6 +2065,10 @@
         city.isRunning
       );
     });
+
+    if (isPipActive) {
+      drawPipFrame();
+    }
   }
 
   function escapeHtml(str) {
