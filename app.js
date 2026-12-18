@@ -21,8 +21,10 @@
   const jstClockDisplayEl = document.getElementById("jstClockDisplay");
   const clockOffsetBadgeEl = document.getElementById("clockOffsetBadge");
   const togglePipBtn = document.getElementById("togglePipBtn");
-  const pipHintBarEl = document.getElementById("pipHintBar");
+  const pipPreviewBoxEl = document.getElementById("pipPreviewBox");
   const pipStatusTextEl = document.getElementById("pipStatusText");
+  const launchPipNowBtn = document.getElementById("launchPipNowBtn");
+  const closePipPreviewBtn = document.getElementById("closePipPreviewBtn");
   const pipCanvasEl = document.getElementById("pipCanvas");
   const pipVideoEl = document.getElementById("pipVideo");
 
@@ -80,6 +82,7 @@
   let debounceTimer = null;
 
   // PiP（小窓）状態変数
+  let isPipPreviewOpen = false;
   let isPipActive = false;
   let pipStream = null;
   let pipWorker = null;
@@ -976,37 +979,36 @@
   }
 
   // =========================================================
-  // 9. 小窓（Picture-in-Picture）描画・最適差し込み選定エンジン
+  // 9. 小窓（Picture-in-Picture）iPhone完全対応エンジン
   // =========================================================
-  function isPipSupported() {
-    if (!pipCanvasEl || !pipVideoEl || typeof pipCanvasEl.captureStream !== "function") {
-      return false;
-    }
-    const hasStandard =
-      document.pictureInPictureEnabled && typeof pipVideoEl.requestPictureInPicture === "function";
-    const hasWebkit =
-      typeof pipVideoEl.webkitSupportsPresentationMode === "function" &&
-      pipVideoEl.webkitSupportsPresentationMode("picture-in-picture");
-    return Boolean(hasStandard || hasWebkit);
+  function isIOSNonSafariBrowser() {
+    const ua = navigator.userAgent || "";
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    if (!isIOS) return false;
+    // CriOS(Chrome), FxiOS(Firefox), EdgiOS(Edge), Line, Discord等
+    return /CriOS|FxiOS|EdgiOS|Line\/|Discord/i.test(ua) || !/Safari/i.test(ua);
   }
 
-  function updatePipButtonUI(errorMessage = "") {
-    if (errorMessage) {
-      pipHintBarEl.style.display = "block";
-      pipHintBarEl.classList.add("is-error");
-      pipStatusTextEl.textContent = `⚠️ ${errorMessage}`;
-    } else if (isPipActive) {
+  function updatePipUI(statusText = "", isError = false) {
+    pipPreviewBoxEl.style.display = isPipPreviewOpen || isPipActive ? "flex" : "none";
+    pipPreviewBoxEl.classList.toggle("is-error", Boolean(isError));
+
+    if (isPipActive) {
       togglePipBtn.classList.add("is-active");
-      togglePipBtn.textContent = "✕ 小窓を閉じる";
-      pipHintBarEl.style.display = "block";
-      pipHintBarEl.classList.remove("is-error");
+      togglePipBtn.textContent = "✕ 小窓を終了";
+      launchPipNowBtn.style.display = "none";
       pipStatusTextEl.textContent =
-        "🪟 小窓を表示中です。そのままホワサバを開くと画面上部にタイマーが残ります（ドラッグで位置・サイズ調整可）。";
+        statusText || "🟢 小窓表示中！このままホワサバを開いてください。";
+    } else if (isPipPreviewOpen) {
+      togglePipBtn.classList.remove("is-active");
+      togglePipBtn.textContent = "🪟 小窓プレビュー中";
+      launchPipNowBtn.style.display = "inline-block";
+      pipStatusTextEl.textContent =
+        statusText || "✅ 準備完了！「🪟 小窓にする」をタップしてください。";
     } else {
       togglePipBtn.classList.remove("is-active");
       togglePipBtn.textContent = "🪟 小窓で起動";
-      pipHintBarEl.style.display = "none";
-      pipHintBarEl.classList.remove("is-error");
+      launchPipNowBtn.style.display = "inline-block";
     }
   }
 
@@ -1035,7 +1037,6 @@
         });
       });
 
-      // 発射可能な候補（3秒遅れ〜未来の発射）を最も近い順にソート
       const upcoming = pairs
         .filter((p) => p.launchDiff > -3)
         .sort((a, b) => a.launchDiff - b.launchDiff);
@@ -1048,7 +1049,6 @@
         };
       }
 
-      // すべてタイミング経過済みの場合は、遅れが最小のものを表示
       pairs.sort((a, b) => b.launchDiff - a.launchDiff);
       return {
         mode: "launch-late",
@@ -1122,8 +1122,7 @@
     const timerEpochNow = getTimerEpochMs();
     const state = pickOptimalPipState(gameNowMs, timerEpochNow);
 
-    // 緊急度（色テーマ）判定
-    let theme = "normal"; // normal | soon | now | ally | idle
+    let theme = "normal";
     if (state.mode === "launch") {
       if (state.primary.launchDiff <= 0) theme = "now";
       else if (state.primary.launchDiff <= 5) theme = "soon";
@@ -1137,7 +1136,6 @@
 
     const blinkOn = Math.floor(Date.now() / 350) % 2 === 0;
 
-    // 背景
     let bgColor = "#0b132b";
     let borderColor = "#38bdf8";
     if (theme === "now") {
@@ -1157,7 +1155,6 @@
     ctx.fillStyle = bgColor;
     ctx.fillRect(0, 0, W, H);
 
-    // 外枠
     ctx.strokeStyle = borderColor;
     ctx.lineWidth = 8;
     ctx.strokeRect(4, 4, W - 8, H - 8);
@@ -1165,11 +1162,9 @@
     const fontSans = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif';
     const fontMono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 
-    // 上部ヘッダー帯
     ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
     ctx.fillRect(8, 8, W - 16, 46);
 
-    // 左上バッジ
     let topTag = "🎯 最適差し込み";
     let topTagBg = "#0284c7";
     if (theme === "now") {
@@ -1201,7 +1196,6 @@
     ctx.textBaseline = "middle";
     ctx.fillText(topTag, 30, 31);
 
-    // 右上：ホワサバ時間（JST / UTC）
     const jstNow = formatJstClock(gameNowMs, false);
     const utcNow = formatUtcClock(gameNowMs, false);
     ctx.textAlign = "right";
@@ -1211,7 +1205,6 @@
     ctx.fillStyle = "#93c5fd";
     ctx.fillText(`UTC ${utcNow}`, W - 20, 31);
 
-    // メインエリア描画
     if (state.mode === "launch" || state.mode === "launch-late") {
       const { city, march, arrivalRemainingSec, launchDiff } = state.primary;
       const petTag = march.petApplied ? ` 🐾Lv.${march.petLevel}` : "";
@@ -1222,7 +1215,6 @@
       ctx.font = `bold 27px ${fontSans}`;
       ctx.fillText(truncateCanvasText(ctx, titleText, W - 40), 22, 82);
 
-      // メインの特大カウントダウン
       ctx.textAlign = "center";
       if (launchDiff <= 0 && launchDiff > -3) {
         ctx.fillStyle = "#fef08a";
@@ -1238,7 +1230,6 @@
         ctx.fillText(formatCountdownLong(launchDiff, true), W / 2, 156);
       }
 
-      // 下部バー（着弾残り＆次候補）
       ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
       ctx.fillRect(8, H - 56, W - 16, 48);
 
@@ -1251,8 +1242,7 @@
 
       if (state.secondary) {
         const s = state.secondary;
-        const secStr =
-          s.launchDiff > 0 ? formatTime(s.launchDiff, false) : "今すぐ";
+        const secStr = s.launchDiff > 0 ? formatTime(s.launchDiff, false) : "今すぐ";
         const rightFooter = `次: ${s.city.name}/${s.march.name} ${secStr}`;
         ctx.textAlign = "right";
         ctx.fillStyle = "#93c5fd";
@@ -1314,7 +1304,6 @@
         ctx.fillText(truncateCanvasText(ctx, rightFooter, 270), W - 20, H - 32);
       }
     } else {
-      // 待機中
       ctx.textAlign = "center";
       ctx.fillStyle = "#e2e8f0";
       ctx.font = `bold 34px ${fontSans}`;
@@ -1325,17 +1314,15 @@
     }
   }
 
-  // バックグラウンド時でもPiPの更新が止まりにくいようWeb Workerで刻む
   function startPipBackgroundLoop() {
-    stopPipBackgroundLoop();
+    if (pipWorker || pipFallbackTimerId !== null) return;
     let lastPullTick = Date.now();
 
     const onTick = () => {
-      if (!isPipActive) return;
+      if (!isPipPreviewOpen && !isPipActive) return;
       drawPipFrame();
-      // 裏画面でメインのsetIntervalが間引かれても1.5秒ごとにサーバー同期を維持
       const now = Date.now();
-      if (now - lastPullTick >= 1500) {
+      if (isPipActive && now - lastPullTick >= 1500) {
         lastPullTick = now;
         pullStateFromServer(false);
       }
@@ -1364,13 +1351,131 @@
     }
   }
 
-  function onPipClosed() {
-    isPipActive = false;
-    stopPipBackgroundLoop();
-    updatePipButtonUI();
+  // iOS Safari対策：タップイベント内で同期的にPiP APIを呼び出す
+  function requestNativePipSync() {
+    if (typeof pipVideoEl.requestPictureInPicture === "function") {
+      return pipVideoEl.requestPictureInPicture();
+    }
+    if (
+      typeof pipVideoEl.webkitSetPresentationMode === "function" &&
+      typeof pipVideoEl.webkitSupportsPresentationMode === "function" &&
+      pipVideoEl.webkitSupportsPresentationMode("picture-in-picture")
+    ) {
+      pipVideoEl.webkitSetPresentationMode("picture-in-picture");
+      return Promise.resolve();
+    }
+    return Promise.reject(new Error("UNSUPPORTED"));
   }
 
-  async function closePipWindow() {
+  function ensurePipStreamReady() {
+    drawPipFrame();
+    startPipBackgroundLoop();
+    if (!pipStream && typeof pipCanvasEl.captureStream === "function") {
+      pipStream = pipCanvasEl.captureStream(15);
+      pipVideoEl.srcObject = pipStream;
+    }
+  }
+
+  function waitForVideoMetadata(videoEl, timeoutMs = 2500) {
+    if (videoEl.readyState >= 1) return Promise.resolve();
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        videoEl.removeEventListener("loadedmetadata", finish);
+        videoEl.removeEventListener("canplay", finish);
+        resolve();
+      };
+      videoEl.addEventListener("loadedmetadata", finish, { once: true });
+      videoEl.addEventListener("canplay", finish, { once: true });
+      setTimeout(finish, timeoutMs);
+    });
+  }
+
+  // 「🪟 小窓にする」ボタン（2タップ目・すでに動画準備済みなのでiOSでも同期起動できる）
+  function triggerPipFromReadyPreview() {
+    if (isIOSNonSafariBrowser()) {
+      updatePipUI(
+        "iPhoneはSafariで開く必要があります（URLをコピーしてSafariで開いてください）。",
+        true
+      );
+      return;
+    }
+
+    ensurePipStreamReady();
+
+    if (pipVideoEl.paused) {
+      pipVideoEl.play().catch(() => {});
+    }
+
+    if (pipVideoEl.readyState < 1) {
+      updatePipUI("動画の準備中です。1秒待ってからもう一度「🪟 小窓にする」を押してください。");
+      return;
+    }
+
+    // await を挟まず同期呼び出し（iOS Safari のユーザージェスチャー制限を通過させる）
+    requestNativePipSync()
+      .then(() => {
+        isPipActive = true;
+        updatePipUI();
+      })
+      .catch((err) => {
+        const msg =
+          err && err.message === "UNSUPPORTED"
+            ? "このブラウザはボタン起動に非対応です。下の動画枠を全画面表示してホワサバへ切り替えてみてください。"
+            : "ボタンから起動できない場合は、下の動画プレイヤー内の小窓アイコン（または全画面→ホワサバ切替）をお試しください。";
+        updatePipUI(msg, true);
+      });
+  }
+
+  // 上部「🪟 小窓で起動」ボタン
+  async function openPipPreviewAndTryLaunch() {
+    if (!pipCanvasEl || !pipVideoEl || typeof pipCanvasEl.captureStream !== "function") {
+      isPipPreviewOpen = true;
+      updatePipUI("お使いのブラウザは小窓生成に対応していません。Safari または Chrome でお試しください。", true);
+      return;
+    }
+
+    isPipPreviewOpen = true;
+    ensurePipStreamReady();
+
+    // 2回目以降で既に動画が準備済みなら、awaitを挟まず即座に小窓化
+    if (pipVideoEl.readyState >= 1 && !pipVideoEl.paused) {
+      triggerPipFromReadyPreview();
+      return;
+    }
+
+    updatePipUI("🪟 小窓を準備しています...");
+
+    try {
+      await pipVideoEl.play();
+      await waitForVideoMetadata(pipVideoEl);
+    } catch (_) {
+      updatePipUI("下の動画プレビューの再生を押してから「🪟 小窓にする」をタップしてください。", true);
+      return;
+    }
+
+    if (isIOSNonSafariBrowser()) {
+      updatePipUI(
+        "iPhoneのLINE/Discord内ブラウザやChromeでは制限されます。URLをSafariで開いてご利用ください。",
+        true
+      );
+      return;
+    }
+
+    // PC・Androidはここでそのまま1タップ起動。iOS Safariで権限切れになった場合は2タップ案内へ
+    requestNativePipSync()
+      .then(() => {
+        isPipActive = true;
+        updatePipUI();
+      })
+      .catch(() => {
+        updatePipUI("✅ 小窓の準備完了！右の「🪟 小窓にする」をタップしてください。");
+      });
+  }
+
+  async function closePipCompletely() {
     try {
       if (document.pictureInPictureElement) {
         await document.exitPictureInPicture();
@@ -1381,53 +1486,41 @@
         pipVideoEl.webkitSetPresentationMode("inline");
       }
     } catch (_) {}
-    onPipClosed();
-  }
 
-  async function openPipWindow() {
-    if (!isPipSupported()) {
-      updatePipButtonUI(
-        "お使いのブラウザは小窓（PiP）に対応していません。iPhoneはSafari、Android/PCはChromeでお試しください。"
-      );
-      return;
-    }
-
+    isPipActive = false;
+    isPipPreviewOpen = false;
+    stopPipBackgroundLoop();
     try {
-      // 1フレーム目を確実に描いてからストリーム化
-      drawPipFrame();
-      if (!pipStream) {
-        pipStream = pipCanvasEl.captureStream(15);
-        pipVideoEl.srcObject = pipStream;
-      }
-
-      await pipVideoEl.play();
-
-      if (typeof pipVideoEl.requestPictureInPicture === "function") {
-        await pipVideoEl.requestPictureInPicture();
-      } else if (typeof pipVideoEl.webkitSetPresentationMode === "function") {
-        pipVideoEl.webkitSetPresentationMode("picture-in-picture");
-      }
-
-      isPipActive = true;
-      startPipBackgroundLoop();
-      updatePipButtonUI();
-    } catch (err) {
-      isPipActive = false;
-      stopPipBackgroundLoop();
-      updatePipButtonUI(
-        "小窓を起動できませんでした（もう一度ボタンを押すか、端末のピクチャ・イン・ピクチャ設定をご確認ください）。"
-      );
-    }
+      pipVideoEl.pause();
+    } catch (_) {}
+    updatePipUI();
   }
 
   if (pipVideoEl) {
-    pipVideoEl.addEventListener("leavepictureinpicture", onPipClosed);
+    pipVideoEl.addEventListener("enterpictureinpicture", () => {
+      isPipActive = true;
+      isPipPreviewOpen = true;
+      startPipBackgroundLoop();
+      updatePipUI();
+    });
+
+    pipVideoEl.addEventListener("leavepictureinpicture", () => {
+      isPipActive = false;
+      updatePipUI("小窓を閉じました。もう一度開く場合は「🪟 小窓にする」を押してください。");
+    });
+
     pipVideoEl.addEventListener("webkitpresentationmodechanged", () => {
-      if (pipVideoEl.webkitPresentationMode !== "picture-in-picture" && isPipActive) {
-        onPipClosed();
+      if (pipVideoEl.webkitPresentationMode === "picture-in-picture") {
+        isPipActive = true;
+        isPipPreviewOpen = true;
+        startPipBackgroundLoop();
+        updatePipUI();
+      } else if (isPipActive) {
+        isPipActive = false;
+        updatePipUI("小窓を閉じました。もう一度開く場合は「🪟 小窓にする」を押してください。");
       }
     });
-    // 小窓側で誤って一時停止された場合もすぐ再開してタイマーを止めない
+
     pipVideoEl.addEventListener("pause", () => {
       if (isPipActive) {
         pipVideoEl.play().catch(() => {});
@@ -1438,11 +1531,19 @@
   if (togglePipBtn) {
     togglePipBtn.addEventListener("click", () => {
       if (isPipActive) {
-        closePipWindow();
+        closePipCompletely();
       } else {
-        openPipWindow();
+        openPipPreviewAndTryLaunch();
       }
     });
+  }
+
+  if (launchPipNowBtn) {
+    launchPipNowBtn.addEventListener("click", triggerPipFromReadyPreview);
+  }
+
+  if (closePipPreviewBtn) {
+    closePipPreviewBtn.addEventListener("click", closePipCompletely);
   }
 
   // =========================================================
@@ -2066,7 +2167,7 @@
       );
     });
 
-    if (isPipActive) {
+    if (isPipPreviewOpen || isPipActive) {
       drawPipFrame();
     }
   }
