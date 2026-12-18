@@ -14,14 +14,20 @@ export async function onRequestGet(context) {
   ).bind(roomId).first();
 
   if (!row) {
-    return new Response(JSON.stringify({ cities: null, updatedAt: 0 }), {
+    return new Response(JSON.stringify({ cities: null, allyRallies: null, updatedAt: 0 }), {
       headers: { "Content-Type": "application/json" }
     });
   }
 
+  const parsed = JSON.parse(row.state);
+  // 既存データ（配列形式）との後方互換性を維持
+  const cities = Array.isArray(parsed) ? parsed : (parsed.cities || []);
+  const allyRallies = Array.isArray(parsed) ? [] : (parsed.allyRallies || []);
+
   return new Response(
     JSON.stringify({
-      cities: JSON.parse(row.state),
+      cities,
+      allyRallies,
       updatedAt: row.updated_at
     }),
     { headers: { "Content-Type": "application/json" } }
@@ -40,7 +46,11 @@ export async function onRequestPost(context) {
   }
 
   const body = await request.json();
-  const stateJson = JSON.stringify(body.cities || []);
+  const payload = {
+    cities: Array.isArray(body.cities) ? body.cities : [],
+    allyRallies: Array.isArray(body.allyRallies) ? body.allyRallies : []
+  };
+  const stateJson = JSON.stringify(payload);
   const updatedAt = body.updatedAt || Date.now();
 
   await env.DB.prepare(
