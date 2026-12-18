@@ -77,30 +77,75 @@
       </div>
     </section>
 
-    <!-- 自分の行軍時間（複数登録＋行軍ごとのペット速度UP対応・端末ごとに個別保存） -->
-    <section class="my-march-box">
-      <div class="my-march-top">
-        <div class="my-march-header">
-          <span class="badge">あなた専用（他の人には見えません）</span>
-          <h2>自分の行軍時間（標準・複数登録可）</h2>
-        </div>
-        <button id="addMyMarchBtn" class="btn btn-primary btn-sm">＋ 行軍を追加</button>
+    <!-- 表示フィルタータブ -->
+    <nav class="section-tabs" aria-label="表示セクション切替">
+      <button type="button" class="section-tab-btn is-active" data-tab="all">📋 すべて表示</button>
+      <button type="button" class="section-tab-btn" data-tab="ally">🚩 味方集結（時間差出し）</button>
+      <button type="button" class="section-tab-btn" data-tab="enemy">⚔️ 相手集結・差し込み</button>
+    </nav>
+
+    <!-- ======================================================= -->
+    <!-- セクション1：味方集結（ホワサバ時間基準の時間差カウント） -->
+    <!-- ======================================================= -->
+    <section id="allySection" class="feature-section ally-section">
+      <div class="section-heading-row">
+        <h2 class="section-heading ally-heading">🚩 味方集結（ホワサバ時間・時間差カウントダウン）</h2>
       </div>
 
-      <div id="myMarchList" class="my-march-list"></div>
-      <p class="hint">※標準行軍時間を入力しておくと、行軍ごとにペット速度UP（ON/OFF・Lv）を個別に切り替えられます。</p>
+      <div class="toolbar ally-toolbar" id="allyEditToolbar">
+        <button id="addAllyBtn" class="btn btn-ally">＋ 味方集結を追加</button>
+        <label class="stagger-input-wrap" title="追加ボタン押下時に前の集結から自動加算する秒数">
+          <span>追加時の時間差</span>
+          <input type="number" id="allyStaggerSec" min="0" max="600" value="3" />
+          <span>秒</span>
+        </label>
+        <button id="shiftAllAlly10sBtn" class="btn btn-secondary btn-sm">全員 +10秒</button>
+        <button id="shiftAllAlly1mBtn" class="btn btn-secondary btn-sm">全員 +1分</button>
+        <span class="toolbar-hint">※カードの ☰ をドラッグして並び替え</span>
+      </div>
+
+      <div id="allyList" class="city-grid"></div>
     </section>
 
-    <!-- コントロールバー（編集モードのみ表示） -->
-    <div class="toolbar" id="editToolbar">
-      <button id="addCityBtn" class="btn btn-primary">＋ 都市を追加</button>
-      <button id="startAllBtn" class="btn btn-success">▶ すべて開始</button>
-      <button id="resetAllBtn" class="btn btn-secondary">↺ すべてリセット</button>
-      <span class="toolbar-hint">※カードの ☰ をドラッグして並び替え</span>
-    </div>
+    <!-- ======================================================= -->
+    <!-- セクション2：自分の行軍時間＆相手集結・差し込みタイマー -->
+    <!-- ======================================================= -->
+    <section id="enemySection" class="feature-section enemy-section">
+      <div class="section-heading-row">
+        <h2 class="section-heading enemy-heading">⚔️ 相手集結・差し込みタイマー</h2>
+      </div>
 
-    <!-- 都市カード一覧 -->
-    <div id="cityList" class="city-grid"></div>
+      <!-- 自分の行軍時間（複数登録＋行軍ごとのペット速度UP対応・端末ごとに個別保存） -->
+      <div class="my-march-box" id="myMarchBox">
+        <div class="my-march-top">
+          <div class="my-march-header">
+            <span class="badge">あなた専用（他の人には見えません）</span>
+            <h3>自分の行軍時間（標準・複数登録可）</h3>
+          </div>
+          <button id="addMyMarchBtn" class="btn btn-primary btn-sm">＋ 行軍を追加</button>
+        </div>
+
+        <div id="myMarchList" class="my-march-list"></div>
+        <p class="hint">※標準行軍時間を入力しておくと、行軍ごとにペット速度UP（ON/OFF・Lv）を個別に切り替えられます。</p>
+      </div>
+
+      <!-- コントロールバー（編集モードのみ表示） -->
+      <div class="toolbar" id="editToolbar">
+        <button id="addCityBtn" class="btn btn-primary">＋ 都市を追加</button>
+        <button id="startAllBtn" class="btn btn-success">▶ すべて開始</button>
+        <button id="resetAllBtn" class="btn btn-secondary">↺ すべてリセット</button>
+        <span class="toolbar-hint">※カードの ☰ をドラッグして並び替え</span>
+      </div>
+
+      <!-- 都市カード一覧 -->
+      <div id="cityList" class="city-grid"></div>
+    </section>
+
+    <!-- 見るだけモードで両方とも空のときだけ表示 -->
+    <div id="viewAllEmptyState" class="empty-state" style="display: none;">
+      現在アクティブな味方集結・相手集結はありません。<br />
+      編集画面で設定・開始されると自動で表示されます。
+    </div>
   </main>
 
   <script src="app.js"></script>
