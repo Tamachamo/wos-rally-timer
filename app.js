@@ -321,18 +321,11 @@
       return;
     }
 
-    const activeAllies = allyRallies.filter((r) => r.enabled).length;
-    const runningEnemies = cities.filter((c) => c.isRunning).length;
+const activeAllies = allyRallies.filter((r) => r.enabled).length;
 
-    if (activeAllies === 0 && runningEnemies === 0) {
-      allySectionEl.style.display = "none";
-      enemySectionEl.style.display = "none";
-      viewAllEmptyStateEl.style.display = "block";
-    } else {
-      viewAllEmptyStateEl.style.display = "none";
-      allySectionEl.style.display = activeAllies > 0 ? "block" : "none";
-      enemySectionEl.style.display = runningEnemies > 0 ? "block" : "none";
-    }
+    viewAllEmptyStateEl.style.display = "none";
+    allySectionEl.style.display = activeAllies > 0 ? "block" : "none";
+    enemySectionEl.style.display = "block";
   }
 
   sectionTabBtns.forEach((btn) => {
