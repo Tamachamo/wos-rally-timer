@@ -420,7 +420,7 @@ body.is-dragging-any * {
 }
 
 .stagger-input-wrap input[type="number"] {
-  width: 54px;
+  width: 58px;
   background-color: #0f172a;
   border: 1px solid var(--card-border);
   color: var(--text);
@@ -429,6 +429,49 @@ body.is-dragging-any * {
   padding: 0.22rem;
   border-radius: 5px;
   text-align: center;
+}
+
+/* 味方集結カード内の「●●秒タイマー開始」ボックス */
+.ally-timer-box {
+  background-color: rgba(16, 185, 129, 0.1);
+  border: 1px solid #065f46;
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.ally-timer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ally-timer-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: #e2e8f0;
+}
+
+.ally-timer-input-wrap input[type="number"] {
+  width: 70px;
+  background-color: #0f172a;
+  border: 1px solid #10b981;
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 700;
+  padding: 0.34rem;
+  border-radius: 6px;
+  text-align: center;
+}
+
+.ally-timer-row .ally-start-timer-btn {
+  flex: 1;
+  min-width: 130px;
 }
 
 /* 自分の行軍時間ボックス（複数＆個別ペット対応） */
@@ -630,6 +673,18 @@ body.is-dragging-any * {
 .btn-primary {
   background-color: var(--primary);
   color: #0f172a;
+}
+
+.btn-sound {
+  background-color: #334155;
+  color: #cbd5e1;
+  border: 1px solid #475569;
+}
+
+.btn-sound.is-on {
+  background-color: #0284c7;
+  color: #fff;
+  border-color: #38bdf8;
 }
 
 .btn-pip {
