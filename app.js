@@ -18,6 +18,11 @@
   };
   const DEFAULT_PET_LEVEL = 8;
 
+  // 音声ファイル設定（sounds/ フォルダ内を優先探索し、拡張子は自動判定）
+  const VOICE_FILES = ["insert-ready", "rally-ready", "10-second"];
+  const VOICE_DIRS = ["./sounds", "."];
+  const VOICE_EXTENSIONS = ["mp3", "wav", "m4a", "ogg"];
+
   // DOM要素
   const gameClockDisplayEl = document.getElementById("gameClockDisplay");
   const jstClockDisplayEl = document.getElementById("jstClockDisplay");
@@ -95,13 +100,26 @@
   let pipFallbackTimerId = null;
 
   // =========================================================
-  // 0. カウントダウン0秒 通知音エンジン（Web Audio API）
+  // 0. 音声ファイル再生 ＆ カウントダウン通知音エンジン
   // =========================================================
   const SOUND_ENABLED_KEY = "wos_sound_enabled_v1";
   let soundEnabled = true;
   let audioCtx = null;
+  let audioUnlocked = false;
+
+  const voiceRawBufferMap = new Map();    // name -> ArrayBuffer | null
+  const voiceFetchPromiseMap = new Map(); // name -> Promise<ArrayBuffer | null>
+  const voiceAudioBufferMap = new Map();  // name -> AudioBuffer
+  const voiceDecodePromiseMap = new Map();// name -> Promise<AudioBuffer | null>
+
   const prevAllyRemainingMap = new Map();
   const prevLaunchDiffMap = new Map();
+  const prevEnemyArrivalMap = new Map();
+  const seenAllyTimerStartMap = new Map();
+  const seenCityStartMap = new Map();
+
+  let last10SecVoicePlayedAt = 0;
+  let lastTickPlayedAt = 0;
 
   function getOrCreateAudioCtx() {
     if (!audioCtx) {
@@ -113,12 +131,105 @@
     return audioCtx;
   }
 
+  function decodeAudioCompat(ctx, arrayBuffer) {
+    return new Promise((resolve, reject) => {
+      const copy = arrayBuffer.slice(0);
+      const p = ctx.decodeAudioData(copy, resolve, reject);
+      if (p && typeof p.then === "function") {
+        p.then(resolve, reject);
+      }
+    });
+  }
+
+  function fetchVoiceRawBuffer(name) {
+    if (voiceRawBufferMap.has(name)) {
+      return Promise.resolve(voiceRawBufferMap.get(name));
+    }
+    if (voiceFetchPromiseMap.has(name)) {
+      return voiceFetchPromiseMap.get(name);
+    }
+
+    const promise = (async () => {
+      for (const dir of VOICE_DIRS) {
+        for (const ext of VOICE_EXTENSIONS) {
+          const path = `${dir}/${name}.${ext}`;
+          try {
+            const res = await fetch(path, { cache: "force-cache" });
+            if (!res.ok) continue;
+            const ct = (res.headers.get("content-type") || "").toLowerCase();
+            // Cloudflare PagesのHTMLフォールバックを除外
+            if (ct.includes("text/html") || ct.includes("application/json")) continue;
+            const buf = await res.arrayBuffer();
+            if (buf && buf.byteLength > 256) {
+              voiceRawBufferMap.set(name, buf);
+              return buf;
+            }
+          } catch (_) {}
+        }
+      }
+      voiceRawBufferMap.set(name, null);
+      return null;
+    })();
+
+    voiceFetchPromiseMap.set(name, promise);
+    return promise;
+  }
+
+  function ensureVoiceDecoded(name) {
+    if (voiceAudioBufferMap.has(name)) {
+      return Promise.resolve(voiceAudioBufferMap.get(name));
+    }
+    if (voiceDecodePromiseMap.has(name)) {
+      return voiceDecodePromiseMap.get(name);
+    }
+
+    const ctx = getOrCreateAudioCtx();
+    if (!ctx) return Promise.resolve(null);
+
+    const promise = (async () => {
+      const raw = await fetchVoiceRawBuffer(name);
+      if (!raw) return null;
+      try {
+        const decoded = await decodeAudioCompat(ctx, raw);
+        voiceAudioBufferMap.set(name, decoded);
+        return decoded;
+      } catch (_) {
+        return null;
+      } finally {
+        voiceDecodePromiseMap.delete(name);
+      }
+    })();
+
+    voiceDecodePromiseMap.set(name, promise);
+    return promise;
+  }
+
+  function preloadAllVoices() {
+    VOICE_FILES.forEach((name) => {
+      fetchVoiceRawBuffer(name);
+    });
+  }
+
   function unlockAudio() {
     const ctx = getOrCreateAudioCtx();
     if (!ctx) return;
     if (ctx.state === "suspended") {
       ctx.resume().catch(() => {});
     }
+    if (!audioUnlocked) {
+      audioUnlocked = true;
+      // iOS Safari向けに無音1サンプル再生してAudioContextを確実に解放
+      try {
+        const silentBuf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch (_) {}
+    }
+    VOICE_FILES.forEach((name) => {
+      ensureVoiceDecoded(name);
+    });
   }
 
   // 最初の画面タップ／クリックで自動的に音声再生権限を解放（iOS Safari対策）
@@ -140,7 +251,7 @@
       osc.frequency.setValueAtTime(freq, baseTime + start);
 
       gainNode.gain.setValueAtTime(0.0001, baseTime + start);
-      gainNode.gain.linearRampToValueAtTime(gain, baseTime + start + 0.015);
+      gainNode.gain.linearRampToValueAtTime(gain, baseTime + start + 0.012);
       gainNode.gain.exponentialRampToValueAtTime(0.0001, baseTime + start + duration);
 
       osc.connect(gainNode);
@@ -150,7 +261,77 @@
     });
   }
 
-  // 味方集結 0秒到達時の通知音（明るい上昇3連音）
+  function playDecodedBuffer(audioBuffer, volume = 1.0) {
+    const ctx = getOrCreateAudioCtx();
+    if (!ctx || !audioBuffer) return;
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    const source = ctx.createBufferSource();
+    const gainNode = ctx.createGain();
+    source.buffer = audioBuffer;
+    gainNode.gain.setValueAtTime(volume, ctx.currentTime);
+    source.connect(gainNode);
+    gainNode.connect(ctx.destination);
+    source.start(0);
+  }
+
+  function playVoice(name, fallbackFn = null) {
+    if (!soundEnabled) return;
+    const cached = voiceAudioBufferMap.get(name);
+    if (cached) {
+      playDecodedBuffer(cached, 1.0);
+      return;
+    }
+    ensureVoiceDecoded(name).then((buf) => {
+      if (!soundEnabled) return;
+      if (buf) {
+        playDecodedBuffer(buf, 1.0);
+      } else if (typeof fallbackFn === "function") {
+        fallbackFn();
+      }
+    });
+  }
+
+  // 相手集結カウント開始：insert-ready 再生
+  function playInsertReadyVoice() {
+    playVoice("insert-ready", () => {
+      playToneSequence([
+        { freq: 783.99, start: 0.0, duration: 0.1, type: "sine", gain: 0.24 },
+        { freq: 1046.5, start: 0.11, duration: 0.16, type: "sine", gain: 0.26 }
+      ]);
+    });
+  }
+
+  // 味方集結カウント開始：rally-ready 再生
+  function playRallyReadyVoice() {
+    playVoice("rally-ready", () => {
+      playToneSequence([
+        { freq: 659.25, start: 0.0, duration: 0.09, type: "sine", gain: 0.24 },
+        { freq: 987.77, start: 0.1, duration: 0.16, type: "sine", gain: 0.26 }
+      ]);
+    });
+  }
+
+  // 残り10秒前：10-second 再生
+  function playTenSecondVoice() {
+    playVoice("10-second", () => {
+      playToneSequence([
+        { freq: 932.33, start: 0.0, duration: 0.09, type: "triangle", gain: 0.24 },
+        { freq: 932.33, start: 0.12, duration: 0.12, type: "triangle", gain: 0.24 }
+      ]);
+    });
+  }
+
+  // 残り5〜1秒の毎秒カウント音（ピッ）
+  function playCountdownTickSound() {
+    if (!soundEnabled) return;
+    playToneSequence([
+      { freq: 880, start: 0.0, duration: 0.08, type: "sine", gain: 0.25 }
+    ]);
+  }
+
+  // 味方集結 0秒到達時の合図音（明るい上昇3連音）
   function playAllyZeroSound() {
     if (!soundEnabled) return;
     playToneSequence([
@@ -160,13 +341,82 @@
     ]);
   }
 
-  // 差し込み発射 0秒到達時の通知音（はっきりした2連発射合図音）
+  // 差し込み発射 0秒到達時の合図音（はっきりした2連発射音）
   function playLaunchZeroSound() {
     if (!soundEnabled) return;
     playToneSequence([
       { freq: 1046.5, start: 0.0, duration: 0.14, type: "sine", gain: 0.3 },
       { freq: 1396.91, start: 0.16, duration: 0.32, type: "sine", gain: 0.34 }
     ]);
+  }
+
+  // サーバー同期で他メンバーが「味方集結カウント」を開始した瞬間を検知 → rally-ready
+  function detectAndPlayAllyStartSound(nextAllies, isInitial) {
+    let shouldPlay = false;
+    const nowEpoch = getTimerEpochMs();
+    const activeIds = new Set();
+
+    nextAllies.forEach((rally) => {
+      activeIds.add(rally.id);
+      const startedAt = rally.timerStartedAt;
+      const prevStartedAt = seenAllyTimerStartMap.get(rally.id);
+
+      if (
+        !isInitial &&
+        rally.enabled &&
+        startedAt !== null &&
+        startedAt !== prevStartedAt
+      ) {
+        const elapsedSec = (nowEpoch - startedAt) / 1000;
+        if (elapsedSec >= -5 && elapsedSec <= 15 && elapsedSec < rally.timerDurationSec) {
+          shouldPlay = true;
+        }
+      }
+      seenAllyTimerStartMap.set(rally.id, startedAt);
+    });
+
+    for (const id of seenAllyTimerStartMap.keys()) {
+      if (!activeIds.has(id)) seenAllyTimerStartMap.delete(id);
+    }
+
+    if (shouldPlay) {
+      playRallyReadyVoice();
+    }
+  }
+
+  // サーバー同期で他メンバーが「相手集結カウント」を開始した瞬間を検知 → insert-ready
+  function detectAndPlayCityStartSound(nextCities, isInitial) {
+    let shouldPlay = false;
+    const nowEpoch = getTimerEpochMs();
+    const activeIds = new Set();
+
+    nextCities.forEach((city) => {
+      activeIds.add(city.id);
+      const startedAt = city.isRunning ? city.startTimestamp : null;
+      const prevStartedAt = seenCityStartMap.get(city.id);
+
+      if (
+        !isInitial &&
+        city.isRunning &&
+        startedAt !== null &&
+        startedAt !== prevStartedAt
+      ) {
+        const elapsedSec = (nowEpoch - startedAt) / 1000;
+        const { arrivalRemainingSec } = calcCityTimes(city, nowEpoch);
+        if (elapsedSec >= -5 && elapsedSec <= 15 && arrivalRemainingSec > 0) {
+          shouldPlay = true;
+        }
+      }
+      seenCityStartMap.set(city.id, startedAt);
+    });
+
+    for (const id of seenCityStartMap.keys()) {
+      if (!activeIds.has(id)) seenCityStartMap.delete(id);
+    }
+
+    if (shouldPlay) {
+      playInsertReadyVoice();
+    }
   }
 
   function loadSoundSetting() {
@@ -183,10 +433,10 @@
     if (!toggleSoundBtn) return;
     if (soundEnabled) {
       toggleSoundBtn.classList.add("is-on");
-      toggleSoundBtn.textContent = "🔔 0秒音: ON";
+      toggleSoundBtn.textContent = "🔔 通知音: ON";
     } else {
       toggleSoundBtn.classList.remove("is-on");
-      toggleSoundBtn.textContent = "🔕 0秒音: OFF";
+      toggleSoundBtn.textContent = "🔕 通知音: OFF";
     }
   }
 
@@ -197,7 +447,7 @@
       localStorage.setItem(SOUND_ENABLED_KEY, String(soundEnabled));
       updateSoundBtnUI();
       if (soundEnabled) {
-        playToneSequence([{ freq: 1046.5, start: 0, duration: 0.12, type: "sine", gain: 0.22 }]);
+        playCountdownTickSound();
       }
     });
   }
@@ -205,28 +455,54 @@
   if (testSoundBtn) {
     testSoundBtn.addEventListener("click", () => {
       unlockAudio();
-      playToneSequence([
-        { freq: 880, start: 0.0, duration: 0.12, type: "triangle", gain: 0.25 },
-        { freq: 1318.5, start: 0.14, duration: 0.22, type: "triangle", gain: 0.28 }
-      ]);
+      const prevEnabled = soundEnabled;
+      soundEnabled = true;
+      playCountdownTickSound();
+      setTimeout(() => {
+        playVoice("10-second", () => {
+          playToneSequence([
+            { freq: 880, start: 0.0, duration: 0.12, type: "triangle", gain: 0.25 },
+            { freq: 1318.5, start: 0.14, duration: 0.22, type: "triangle", gain: 0.28 }
+          ]);
+        });
+        soundEnabled = prevEnabled;
+      }, 220);
     });
   }
 
-  // 0秒をまたいだ瞬間を検出して1回だけ鳴らす（味方集結＋差し込み共通）
-  function checkAndTriggerZeroSounds(gameNowMs, timerEpochNow) {
+  // 10秒前ボイス・5〜1秒毎秒音・0秒合図音をまとめて判定（味方集結・相手集結 両対応）
+  function checkAndTriggerCountdownSounds(gameNowMs, timerEpochNow) {
+    let tenSecFired = false;
+    let tickFired = false;
+    let allyZeroFired = false;
+    let launchZeroFired = false;
+
+    const evalThresholds = (prev, curr, onZero) => {
+      if (prev === undefined) return;
+      if (prev > 10 && curr <= 10 && curr > 8) {
+        tenSecFired = true;
+      }
+      for (let s = 5; s >= 1; s--) {
+        if (prev > s && curr <= s && curr > s - 1.2) {
+          tickFired = true;
+          break;
+        }
+      }
+      if (prev > 0 && curr <= 0 && curr > -2.0) {
+        onZero();
+      }
+    };
+
     // 1. 味方集結（表示ONのもの）
     const activeAllyIds = new Set();
-    let allyFired = false;
-
     allyRallies.forEach((rally) => {
       if (!rally.enabled) return;
       activeAllyIds.add(rally.id);
       const { remainingSec } = calcAllyRemainingSec(rally, gameNowMs, timerEpochNow);
       const prev = prevAllyRemainingMap.get(rally.id);
-
-      if (prev !== undefined && prev > 0 && remainingSec <= 0 && remainingSec > -2.0) {
-        allyFired = true;
-      }
+      evalThresholds(prev, remainingSec, () => {
+        allyZeroFired = true;
+      });
       prevAllyRemainingMap.set(rally.id, remainingSec);
     });
 
@@ -234,39 +510,66 @@
       if (!activeAllyIds.has(id)) prevAllyRemainingMap.delete(id);
     }
 
-    if (allyFired) {
+    // 2. 相手集結（自分の行軍入力あり→発射カウント基準／なし→着弾カウント基準）
+    const activeMarches = getActiveMyMarches();
+    if (activeMarches.length > 0) {
+      prevEnemyArrivalMap.clear();
+      const activeLaunchKeys = new Set();
+
+      cities.forEach((city) => {
+        if (!city.isRunning) return;
+        const { arrivalRemainingSec } = calcCityTimes(city, timerEpochNow);
+        if (arrivalRemainingSec <= 0) return;
+
+        activeMarches.forEach((march) => {
+          const key = `${city.id}__${march.id}`;
+          activeLaunchKeys.add(key);
+          const launchDiff = arrivalRemainingSec - march.effectiveSec;
+          const prev = prevLaunchDiffMap.get(key);
+          evalThresholds(prev, launchDiff, () => {
+            launchZeroFired = true;
+          });
+          prevLaunchDiffMap.set(key, launchDiff);
+        });
+      });
+
+      for (const key of prevLaunchDiffMap.keys()) {
+        if (!activeLaunchKeys.has(key)) prevLaunchDiffMap.delete(key);
+      }
+    } else {
+      prevLaunchDiffMap.clear();
+      const activeCityIds = new Set();
+
+      cities.forEach((city) => {
+        if (!city.isRunning) return;
+        activeCityIds.add(city.id);
+        const { arrivalRemainingSec } = calcCityTimes(city, timerEpochNow);
+        const prev = prevEnemyArrivalMap.get(city.id);
+        evalThresholds(prev, arrivalRemainingSec, () => {
+          launchZeroFired = true;
+        });
+        prevEnemyArrivalMap.set(city.id, arrivalRemainingSec);
+      });
+
+      for (const id of prevEnemyArrivalMap.keys()) {
+        if (!activeCityIds.has(id)) prevEnemyArrivalMap.delete(id);
+      }
+    }
+
+    const nowMs = Date.now();
+    if (tenSecFired && nowMs - last10SecVoicePlayedAt > 800) {
+      last10SecVoicePlayedAt = nowMs;
+      playTenSecondVoice();
+    }
+    if (allyZeroFired) {
       playAllyZeroSound();
     }
-
-    // 2. 差し込み（稼働中の相手集結 × 自分の登録行軍）
-    const activeMarches = getActiveMyMarches();
-    const activeLaunchKeys = new Set();
-    let launchFired = false;
-
-    cities.forEach((city) => {
-      if (!city.isRunning) return;
-      const { arrivalRemainingSec } = calcCityTimes(city, timerEpochNow);
-      if (arrivalRemainingSec <= 0) return;
-
-      activeMarches.forEach((march) => {
-        const key = `${city.id}__${march.id}`;
-        activeLaunchKeys.add(key);
-        const launchDiff = arrivalRemainingSec - march.effectiveSec;
-        const prev = prevLaunchDiffMap.get(key);
-
-        if (prev !== undefined && prev > 0 && launchDiff <= 0 && launchDiff > -2.0) {
-          launchFired = true;
-        }
-        prevLaunchDiffMap.set(key, launchDiff);
-      });
-    });
-
-    for (const key of prevLaunchDiffMap.keys()) {
-      if (!activeLaunchKeys.has(key)) prevLaunchDiffMap.delete(key);
-    }
-
-    if (launchFired) {
+    if (launchZeroFired) {
       playLaunchZeroSound();
+    }
+    if (tickFired && !allyZeroFired && !launchZeroFired && nowMs - lastTickPlayedAt > 300) {
+      lastTickPlayedAt = nowMs;
+      playCountdownTickSound();
     }
   }
 
@@ -781,11 +1084,15 @@
         if (isInitial && !isViewMode) {
           cities = [makeCityObj("集結 A"), makeCityObj("集結 B")];
           allyRallies = [];
+          seenAllyTimerStartMap.clear();
+          seenCityStartMap.clear();
           renderAll();
           await pushStateToServer();
         } else if (isInitial && isViewMode) {
           cities = [];
           allyRallies = [];
+          seenAllyTimerStartMap.clear();
+          seenCityStartMap.clear();
           renderAll();
         }
       } else if (
@@ -798,8 +1105,15 @@
           (activeEl?.tagName === "INPUT" || activeEl?.tagName === "SELECT") &&
           activeEl.closest(".city-card, .ally-card") !== null;
 
-        cities = (data.cities || []).map(normalizeCityObj);
-        allyRallies = (data.allyRallies || []).map(normalizeAllyObj);
+        const nextCities = (data.cities || []).map(normalizeCityObj);
+        const nextAllies = (data.allyRallies || []).map(normalizeAllyObj);
+
+        // 味方集結／相手集結のカウント開始を検知して開始ボイスを再生
+        detectAndPlayAllyStartSound(nextAllies, isInitial);
+        detectAndPlayCityStartSound(nextCities, isInitial);
+
+        cities = nextCities;
+        allyRallies = nextAllies;
         lastSyncedUpdatedAt = data.updatedAt;
         if (!isEditingSharedCard && !isDragging) {
           renderAll();
@@ -864,7 +1178,6 @@
     };
   }
 
-  // 味方集結の残り秒数を計算（開始タイマー稼働中なら精密カウント、そうでなければUTC指定時刻基準）
   function calcAllyRemainingSec(rally, gameNowMs, timerEpochNow = getTimerEpochMs()) {
     if (rally.timerStartedAt !== null && rally.timerDurationSec > 0) {
       const elapsedSec = (timerEpochNow - rally.timerStartedAt) / 1000;
@@ -894,7 +1207,7 @@
     };
   }
 
-  // 単体の味方集結で「●●秒タイマー開始」
+  // 単体の味方集結で「●●秒タイマー開始」→ rally-ready 再生
   function startAllyCountdownTimer(id) {
     const rally = allyRallies.find((r) => r.id === id);
     if (!rally) return;
@@ -913,13 +1226,16 @@
     rally.enabled = true;
 
     prevAllyRemainingMap.set(rally.id, sec);
+    seenAllyTimerStartMap.set(rally.id, nowEpoch);
+    playRallyReadyVoice();
+
     renderAllyRallies();
     applySectionVisibility();
     updateDisplay();
     pushStateToServer();
   }
 
-  // 登録済み味方集結すべてを「先頭●●秒後＋時間差●●秒」で一斉タイマー開始
+  // 登録済み味方集結すべてを一斉タイマー開始 → rally-ready 再生
   function startAllAllyCountdownTimers() {
     if (allyRallies.length === 0) return;
 
@@ -940,7 +1256,10 @@
       rally.sec = targetDate.getUTCSeconds();
       rally.enabled = true;
       prevAllyRemainingMap.set(rally.id, dur);
+      seenAllyTimerStartMap.set(rally.id, nowEpoch);
     });
+
+    playRallyReadyVoice();
 
     renderAllyRallies();
     applySectionVisibility();
@@ -958,6 +1277,7 @@
   function deleteAllyRally(id) {
     allyRallies = allyRallies.filter((r) => r.id !== id);
     prevAllyRemainingMap.delete(id);
+    seenAllyTimerStartMap.delete(id);
     renderAllyRallies();
     applySectionVisibility();
     pushStateToServer();
@@ -1069,11 +1389,14 @@
 
   function deleteCity(id) {
     cities = cities.filter((c) => c.id !== id);
+    seenCityStartMap.delete(id);
+    prevEnemyArrivalMap.delete(id);
     renderCities();
     applySectionVisibility();
     pushStateToServer();
   }
 
+  // 相手集結カウント開始 → insert-ready 再生
   function toggleStartCity(id) {
     const city = cities.find((c) => c.id === id);
     if (!city) return;
@@ -1085,6 +1408,7 @@
       city.pausedRemainingWaitSec = Math.max(0, city.initialTotalWaitSec - elapsed);
       city.isRunning = false;
       city.startTimestamp = null;
+      seenCityStartMap.set(city.id, null);
     } else {
       if (city.pausedRemainingWaitSec <= 0) {
         city.pausedRemainingWaitSec = getConfiguredWaitSec(city);
@@ -1092,6 +1416,8 @@
       city.initialTotalWaitSec = city.pausedRemainingWaitSec;
       city.startTimestamp = nowEpoch;
       city.isRunning = true;
+      seenCityStartMap.set(city.id, nowEpoch);
+      playInsertReadyVoice();
     }
     renderCities();
     applySectionVisibility();
@@ -1105,6 +1431,8 @@
     city.startTimestamp = null;
     city.pausedRemainingWaitSec = getConfiguredWaitSec(city);
     city.initialTotalWaitSec = city.pausedRemainingWaitSec;
+    seenCityStartMap.set(city.id, null);
+    prevEnemyArrivalMap.delete(city.id);
     renderCities();
     applySectionVisibility();
     pushStateToServer();
@@ -1278,9 +1606,7 @@
     }
   }
 
-  // 小窓に表示する候補を選定（味方集結が起動中なら最優先、なければ相手集結・差し込み）
   function pickOptimalPipState(gameNowMs, timerEpochNow) {
-    // 1. 【最優先】起動中（表示ON かつ 発射前〜発射後3秒以内）の味方集結を早い順に最大4件
     const activeAllies = allyRallies
       .filter((r) => r.enabled)
       .map((rally) => ({
@@ -1297,7 +1623,6 @@
       };
     }
 
-    // 2. 相手集結 × 自分の行軍から発射が近い順に最大4件を選定
     const activeMarches = getActiveMyMarches();
     const runningCities = cities
       .filter((c) => c.isRunning)
@@ -1338,7 +1663,6 @@
       };
     }
 
-    // 3. 相手集結は稼働中だが自分の行軍が未入力 → 着弾が早い順に最大4件
     if (runningCities.length > 0) {
       runningCities.sort((a, b) => a.arrivalRemainingSec - b.arrivalRemainingSec);
       return {
@@ -1714,7 +2038,7 @@
 
     const onTick = () => {
       if (!isPipPreviewOpen && !isPipActive) return;
-      checkAndTriggerZeroSounds(getGameNowMs(), getTimerEpochMs());
+      checkAndTriggerCountdownSounds(getGameNowMs(), getTimerEpochMs());
       drawPipFrame();
       const now = Date.now();
       if (isPipActive && now - lastPullTick >= 1500) {
@@ -2077,6 +2401,7 @@
         const syncHms = () => {
           rally.timerStartedAt = null;
           rally.timerDurationSec = 0;
+          seenAllyTimerStartMap.set(rally.id, null);
           rally.hour = Math.min(23, Math.max(0, parseInt(hourInput.value, 10) || 0));
           rally.min = Math.min(59, Math.max(0, parseInt(minInput.value, 10) || 0));
           rally.sec = Math.min(59, Math.max(0, parseInt(secInput.value, 10) || 0));
@@ -2110,6 +2435,7 @@
         card.querySelector(".ally-now-plus-btn").addEventListener("click", () => {
           rally.timerStartedAt = null;
           rally.timerDurationSec = 0;
+          seenAllyTimerStartMap.set(rally.id, null);
           const targetSecTotal = Math.ceil((getGameNowMs() / 1000 + 60) / 10) * 10;
           const d = new Date(targetSecTotal * 1000);
           rally.hour = d.getUTCHours();
@@ -2497,8 +2823,8 @@
     const gameNowMs = getGameNowMs();
     const timerEpochNow = getTimerEpochMs();
 
-    // 0秒到達時の通知音チェック（味方集結＋差し込み）
-    checkAndTriggerZeroSounds(gameNowMs, timerEpochNow);
+    // 10秒前ボイス・5〜1秒カウント音・0秒合図音の判定（味方集結＋相手集結）
+    checkAndTriggerCountdownSounds(gameNowMs, timerEpochNow);
 
     gameClockDisplayEl.textContent = formatUtcClock(gameNowMs, true);
     jstClockDisplayEl.textContent = formatJstClock(gameNowMs, true);
@@ -2633,6 +2959,7 @@
     startAllBtn.addEventListener("click", () => {
       unlockAudio();
       const nowEpoch = getTimerEpochMs();
+      let startedCount = 0;
       cities.forEach((city) => {
         if (!city.isRunning) {
           if (city.pausedRemainingWaitSec <= 0) {
@@ -2641,8 +2968,13 @@
           city.initialTotalWaitSec = city.pausedRemainingWaitSec;
           city.startTimestamp = nowEpoch;
           city.isRunning = true;
+          seenCityStartMap.set(city.id, nowEpoch);
+          startedCount += 1;
         }
       });
+      if (startedCount > 0) {
+        playInsertReadyVoice();
+      }
       renderAll();
       pushStateToServer();
     });
@@ -2653,7 +2985,9 @@
         city.startTimestamp = null;
         city.pausedRemainingWaitSec = getConfiguredWaitSec(city);
         city.initialTotalWaitSec = city.pausedRemainingWaitSec;
+        seenCityStartMap.set(city.id, null);
       });
+      prevEnemyArrivalMap.clear();
       renderAll();
       pushStateToServer();
     });
@@ -2685,6 +3019,7 @@
 
   // 初期化実行
   loadSoundSetting();
+  preloadAllVoices();
   loadClockOffset();
   loadMyMarches();
   pullStateFromServer(true);
