@@ -980,7 +980,7 @@
   }
 
   // =========================================================
-  // 9. 小窓（Picture-in-Picture）最大4行軍表示・iPhone対応エンジン
+  // 9. 小窓（Picture-in-Picture）最大4件表示・味方集結優先・iPhone対応
   // =========================================================
   function isIOSNonSafariBrowser() {
     const ua = navigator.userAgent || "";
@@ -998,7 +998,7 @@
       togglePipBtn.textContent = "✕ 小窓を終了";
       launchPipNowBtn.style.display = "none";
       pipStatusTextEl.textContent =
-        statusText || "🟢 小窓表示中（最大4行軍表示）！このままホワサバを開いてください。";
+        statusText || "🟢 小窓表示中（最大4件・味方集結を優先表示）！このままホワサバを開いてください。";
     } else if (isPipPreviewOpen) {
       togglePipBtn.classList.remove("is-active");
       togglePipBtn.textContent = "🪟 小窓プレビュー中";
@@ -1012,8 +1012,26 @@
     }
   }
 
-  // 最適な差し込み候補（または相手着弾・味方集結）を最大4件選定
+  // 小窓に表示する候補を選定（味方集結が起動中なら最優先、なければ相手集結・差し込み）
   function pickOptimalPipState(gameNowMs, timerEpochNow) {
+    // 1. 【最優先】起動中（表示ON かつ 発射前〜発射後3秒以内）の味方集結を早い順に最大4件
+    const activeAllies = allyRallies
+      .filter((r) => r.enabled)
+      .map((rally) => ({
+        rally,
+        ...calcAllyRemainingSec(rally, gameNowMs)
+      }))
+      .filter((item) => item.remainingSec > -3)
+      .sort((a, b) => a.remainingSec - b.remainingSec);
+
+    if (activeAllies.length > 0) {
+      return {
+        mode: "ally",
+        items: activeAllies.slice(0, MAX_PIP_ITEMS)
+      };
+    }
+
+    // 2. 相手集結 × 自分の行軍から発射が近い順に最大4件を選定
     const activeMarches = getActiveMyMarches();
     const runningCities = cities
       .filter((c) => c.isRunning)
@@ -1023,7 +1041,6 @@
       }))
       .filter((item) => item.arrivalRemainingSec > 0);
 
-    // 1. 相手集結 × 自分の行軍から発射が近い順に最大4件を選定
     if (runningCities.length > 0 && activeMarches.length > 0) {
       const pairs = [];
       runningCities.forEach(({ city, arrivalRemainingSec }) => {
@@ -1055,29 +1072,12 @@
       };
     }
 
-    // 2. 相手集結は稼働中だが自分の行軍が未入力 → 着弾が早い順に最大4件
+    // 3. 相手集結は稼働中だが自分の行軍が未入力 → 着弾が早い順に最大4件
     if (runningCities.length > 0) {
       runningCities.sort((a, b) => a.arrivalRemainingSec - b.arrivalRemainingSec);
       return {
         mode: "enemy-only",
         items: runningCities.slice(0, MAX_PIP_ITEMS)
-      };
-    }
-
-    // 3. 相手集結がなければ、有効な味方集結（時間差出し）を早い順に最大4件
-    const activeAllies = allyRallies
-      .filter((r) => r.enabled)
-      .map((rally) => ({
-        rally,
-        ...calcAllyRemainingSec(rally, gameNowMs)
-      }))
-      .filter((item) => item.remainingSec > -3)
-      .sort((a, b) => a.remainingSec - b.remainingSec);
-
-    if (activeAllies.length > 0) {
-      return {
-        mode: "ally",
-        items: activeAllies.slice(0, MAX_PIP_ITEMS)
       };
     }
 
@@ -1215,7 +1215,7 @@
       ctx.fillText("カウント開始待機中", W / 2, H / 2 - 12);
       ctx.fillStyle = "#94a3b8";
       ctx.font = `bold 22px ${fontSans}`;
-      ctx.fillText("集結カウントが始まると最大4行軍まで自動表示します", W / 2, H / 2 + 44);
+      ctx.fillText("味方集結または相手集結が始まると最大4件まで自動表示します", W / 2, H / 2 + 44);
       return;
     }
 
@@ -1274,7 +1274,7 @@
         const { rally, remainingSec } = item;
         const { utcStr, jstStr } = formatHmsUtcAndJst(rally.hour, rally.min, rally.sec);
         titleText = `${rankMarks[idx]} ${rally.name}`;
-        subText = `予定 JST ${jstStr} / UTC ${utcStr}`;
+        subText = `UTC ${utcStr}  /  JST ${jstStr}`;
         if (remainingSec <= 0) {
           rowState = "now";
           timeText = "🔥今すぐ！";
@@ -1350,14 +1350,14 @@
       const titleY = y + Math.round(rowH * 0.34);
       const subY = y + Math.round(rowH * 0.72);
 
-      // 左上：相手都市 ◀ 自分の行軍
+      // 左上：タイトル
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#f8fafc";
       ctx.font = `bold ${titleFontSize}px ${fontSans}`;
       ctx.fillText(truncateCanvasText(ctx, titleText, leftMaxW), rowX + 22, titleY);
 
-      // 左下：着弾残り・発射予定時刻
+      // 左下：発射予定時刻など
       ctx.fillStyle = rowState === "now" ? "#fef08a" : "#cbd5e1";
       ctx.font = `bold ${subFontSize}px ${fontMono}`;
       ctx.fillText(truncateCanvasText(ctx, subText, leftMaxW), rowX + 22, subY);
@@ -1450,7 +1450,7 @@
       ctx.fillRect(8, H - 68, W - 16, 60);
       ctx.fillStyle = "#e2e8f0";
       ctx.font = `bold 22px ${fontMono}`;
-      ctx.fillText(`発射予定 JST ${jstStr}  /  UTC ${utcStr}`, W / 2, H - 38);
+      ctx.fillText(`発射予定 UTC ${utcStr}  /  JST ${jstStr}`, W / 2, H - 38);
     }
   }
 
