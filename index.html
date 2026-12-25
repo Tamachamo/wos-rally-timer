@@ -29,6 +29,8 @@
           <span id="clockOffsetBadge" class="clock-offset-badge">端末UTC標準</span>
         </div>
         <div class="clock-header-actions">
+          <button id="toggleSoundBtn" type="button" class="btn btn-sound btn-sm">🔔 0秒音: ON</button>
+          <button id="testSoundBtn" type="button" class="btn btn-ghost btn-sm" title="通知音をテスト再生">🔊 テスト</button>
           <button id="togglePipBtn" type="button" class="btn btn-pip btn-sm">🪟 小窓で起動</button>
           <button id="toggleClockSyncBtn" type="button" class="btn btn-ghost btn-sm">⚙ 時間同期</button>
         </div>
@@ -105,20 +107,26 @@
     </nav>
 
     <!-- ======================================================= -->
-    <!-- セクション1：味方集結（ホワサバ時間基準の時間差カウント） -->
+    <!-- セクション1：味方集結（ホワサバ時間基準・タイマー開始対応） -->
     <!-- ======================================================= -->
     <section id="allySection" class="feature-section ally-section">
       <div class="section-heading-row">
-        <h2 class="section-heading ally-heading">🚩 味方集結（ホワサバ時間・時間差カウントダウン）</h2>
+        <h2 class="section-heading ally-heading">🚩 味方集結（時間差出し・カウントダウン）</h2>
       </div>
 
       <div class="toolbar ally-toolbar" id="allyEditToolbar">
         <button id="addAllyBtn" class="btn btn-ally">＋ 味方集結を追加</button>
-        <label class="stagger-input-wrap" title="追加ボタン押下時に前の集結から自動加算する秒数">
-          <span>追加時の時間差</span>
+        <label class="stagger-input-wrap" title="先頭の味方集結までの秒数">
+          <span>先頭</span>
+          <input type="number" id="allyBatchTimerSec" min="1" max="3600" value="30" />
+          <span>秒後</span>
+        </label>
+        <label class="stagger-input-wrap" title="2番手以降に自動加算する時間差秒数">
+          <span>時間差</span>
           <input type="number" id="allyStaggerSec" min="0" max="600" value="3" />
           <span>秒</span>
         </label>
+        <button id="startAllAllyTimerBtn" class="btn btn-success btn-sm">▶ 全員タイマー開始</button>
         <button id="shiftAllAlly10sBtn" class="btn btn-secondary btn-sm">全員 +10秒</button>
         <button id="shiftAllAlly1mBtn" class="btn btn-secondary btn-sm">全員 +1分</button>
         <span class="toolbar-hint">※カードの ☰ をドラッグして並び替え</span>
@@ -161,14 +169,14 @@
       <div id="cityList" class="city-grid"></div>
     </section>
 
-    <!-- 見るだけモードで両方とも空のときだけ表示 -->
+    <!-- 見るだけモード用プレースホルダー -->
     <div id="viewAllEmptyState" class="empty-state" style="display: none;">
       現在アクティブな味方集結・相手集結はありません。<br />
       編集画面で設定・開始されると自動で表示されます。
     </div>
   </main>
 
-  <!-- PiP（小窓）映像生成用のオフスクリーンCanvas（16の倍数解像度） -->
+  <!-- PiP（小窓）映像生成用のオフスクリーンCanvas（16の倍数解像度・最大4行軍対応） -->
   <canvas id="pipCanvas" width="720" height="448" class="pip-offscreen-canvas" aria-hidden="true"></canvas>
 
   <script src="app.js"></script>
